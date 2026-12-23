@@ -165,6 +165,32 @@ Tested with a simulated turret only. **Not tested on the robot yet.**
       way it turns. Past the switch, it needs almost a full turn to home, and Auto loses shooting time.
 - [ ] Check the alliance on the INIT screen (X switches it).
 
+## To measure on v2
+
+### Why does `path1` end 2.1 in past the red wall?
+
+The math: the end pose is x = 8.2, facing the wall. The front is 10.3 in ahead of the odometry point, so it
+would be at 8.2 − 10.3 = −2.1. The wall should be at x = 0. Don't change `path1` until the cause is known.
+
+First, take these readings. Use `AimTestTeleOp` (it shows the pose), push the robot by hand, and don't
+restart the OpMode between readings:
+
+1. Front flat on the red wall (heading 180): write down x as `x1`.
+2. Turn the robot around, back flat on the same wall (heading 0): write down x as `x2`.
+3. Tape-measure the robot from front to back, with bumpers and intake: `L`.
+4. Work out where the code thinks the wall is: `W = (x1 + x2 − L) ÷ 2`.
+
+Then check each possible cause:
+
+- **Robot size:** compare `L` with `ROBOT_LENGTH_IN` (15, an estimate), and measure the width too. The length
+  can't cause the 2.1 in by itself: it only moves the calculated back edge. But a wrong `L` makes `W` wrong.
+- **Odometry point:** point to front = `x1 − W`. Compare it with `POINT_TO_FRONT_IN` (10.302, from v1).
+  For `POINT_TO_LEFT_IN`, do the same with the left and right sides flat on the audience wall, reading y.
+- **Field zero:** `W` should be close to 0. If it isn't, the starting pose or the field zero is off. Put the
+  robot on its starting spot and tape-measure from the walls to the odometry point: it should match the start pose.
+- **Pose:** if the other three are right, the end pose is the cause. It may have been drawn as if the odometry
+  point were the robot's center (8.2 − 7.5 = 0.7 in from the wall, which would fit). Redraw it.
+
 ## Field coordinates
 
 - Pedro Visualizer frame: origin at the red audience corner, +x toward blue, +y toward the
