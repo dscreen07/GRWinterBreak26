@@ -50,10 +50,7 @@ public final class PathSafety {
      * Returns null if it's safe, or a message for the Driver Hub: which path, which rule, and where.
      */
     public static String check(String name, Path path, Alliance side, boolean armsDown) {
-        // Use more and more steps until they're all small enough.
-        int steps = 64;
-        while (steps < MAX_STEPS && !stepsAreSmall(path, steps)) steps *= 2;
-
+        int steps = stepsFor(path);
         for (int i = 0; i <= steps; i++) {
             Pose p = path.get((double) i / steps);
             String problem = problemAt(p, side, armsDown, PATH_MARGIN_IN);
@@ -63,6 +60,33 @@ public final class PathSafety {
         }
         return null;
     }
+
+    /**
+     * Does the robot's outline go past a wall anywhere on the path? This is only a WARNING: the path can
+     * still be driven, because pickups touch the wall on purpose. No margin is added, for the same reason.
+     * Returns null if it stays inside, or a message with the WORST spot: which path, how far, and where.
+     */
+    public static String wallWarning(String name, Path path, boolean armsDown) {
+        double worst = 0;
+        String message = null;
+        int steps = stepsFor(path);
+        for (int i = 0; i <= steps; i++) {
+            Pose p = path.get((double) i / steps);
+            for (double[] c : corners(p, armsDown)) {
+                double[] past = {-c[0], c[0] - FieldConstants.FIELD_SIZE_IN, -c[1], c[1] - FieldConstants.FIELD_SIZE_IN};
+                for (int wall = 0; wall < 4; wall++) {
+                    if (past[wall] > worst) {
+                        worst = past[wall];
+                        message = String.format("%s, %.1f in past the %s wall at (%.0f, %.0f)",
+                                name, worst, WALLS[wall], p.x(), p.y());
+                    }
+                }
+            }
+        }
+        return message;
+    }
+
+    private static final String[] WALLS = {"red", "blue", "audience", "far"};
 
     /** Checks the robot at ONE spot. Returns null if it's safe, or which rule it breaks. */
     public static String problemAt(Pose p, Alliance side, boolean armsDown, double margin) {
@@ -129,6 +153,13 @@ public final class PathSafety {
             max = Math.max(max, along);
         }
         return new double[]{min, max};
+    }
+
+    /** How many steps to use: more and more until they're all small enough. */
+    private static int stepsFor(Path path) {
+        int steps = 64;
+        while (steps < MAX_STEPS && !stepsAreSmall(path, steps)) steps *= 2;
+        return steps;
     }
 
     private static boolean stepsAreSmall(Path path, int steps) {

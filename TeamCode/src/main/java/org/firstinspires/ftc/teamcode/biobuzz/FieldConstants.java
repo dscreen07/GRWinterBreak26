@@ -35,6 +35,9 @@ public final class FieldConstants {
         return cx * Math.sin(a) + cy * Math.cos(a) + OFFSET_Y;
     }
 
+    /** The field is about 141 in on both axes (0 = the red wall and the audience wall). Real fields vary a little. */
+    public static final double FIELD_SIZE_IN = 141.0;
+
     // ---------------- Hive zone: no part of the robot may ever be in here ----------------
     // From the competition manual (49.46-49.6 in wide, 38.85-38.95 in deep, 69.5 in tall): the larger numbers.
     // The wide side runs red to blue (x). Checked with the tags: they reach 20.9 in from the center along x,

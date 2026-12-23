@@ -244,6 +244,8 @@ public class AutoPath extends LinearOpMode {
 
         // Would any part of the robot touch the hive zone or cross the midline? Only math: nothing moves.
         path1Problem = PathSafety.check("path1", path1(), PATH_ALLIANCE, false);
+        // Going past a wall is only a warning: the path is still driven.
+        String wallWarning = PathSafety.wallWarning("path1", path1(), false);
 
         // ---- Waiting for Start: pick the alliance with X (only buttons are read here) ----
         boolean lastXInit = false;
@@ -257,6 +259,7 @@ public class AutoPath extends LinearOpMode {
             }
             telemetry.addLine(MotorTurretActuator.placementTip());
             telemetry.addData("Path check", path1Problem == null ? "path1 is safe" : "UNSAFE: " + path1Problem);
+            if (wallWarning != null) telemetry.addLine("WALL WARNING: " + wallWarning);
             telemetry.update();
         }
         if (isStopRequested()) return;
