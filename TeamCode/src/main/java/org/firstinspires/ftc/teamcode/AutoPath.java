@@ -62,8 +62,10 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   scoring.isShooterReady()   TRUE when the flywheel is at speed
  *   scoring.shoot(3)           fire 3 scoring elements (only when the wheel is READY)
  *   scoring.shoot(3, true)     same, and run the intake to push them up to the transfer
+ *   scoring.shootUntilEmpty(4, true)  same, but stop when the pollen sensors say the robot is empty
+ *                              (without sensors, it's the same as shoot(4, true))
  *   scoring.isDoneShooting()   TRUE when those shots are done (or the robot ran out)
- *   scoring.startIntake()      start the intake (keeps running)
+ *   scoring.startIntake()      start the intake (runs until stopIntake(), or until the sensors say full)
  *   scoring.stopIntake()       stop the intake
  *   scoring.stopShooter()      stop the flywheel
  *
@@ -172,7 +174,7 @@ public class AutoPath extends LinearOpMode {
                 // conditional(question, A, B) runs A if the answer is yes, B if it's no.
                 conditional(() -> turretKnowsAngle(),
                         sequential(
-                                instant(() -> scoring.shoot(PRELOADED, RUN_INTAKE_FOR_PRELOADS)),
+                                instant(() -> scoring.shootUntilEmpty(PRELOADED, RUN_INTAKE_FOR_PRELOADS)),
                                 // Wait until all preloads are fired (or the robot is empty),
                                 // but never longer than PRELOAD_TIME_LIMIT_SEC.
                                 waitUntil(() -> scoring.isDoneShooting()
@@ -250,6 +252,7 @@ public class AutoPath extends LinearOpMode {
         // ---- Waiting for Start: pick the alliance with X (only buttons are read here) ----
         boolean lastXInit = false;
         while (opModeInInit()) {
+            scoring.readSensorsInInit();
             if (gamepad1.x && !lastXInit) Alliance.current = Alliance.current.other();
             lastXInit = gamepad1.x;
             telemetry.addData("Alliance", "%s   (press X to change)", Alliance.current);
@@ -258,6 +261,7 @@ public class AutoPath extends LinearOpMode {
                         + ". They will drive the " + PATH_ALLIANCE + " route.");
             }
             telemetry.addLine(MotorTurretActuator.placementTip());
+            telemetry.addData("Pollen sensors", scoring.getSensorStatus());
             telemetry.addData("Path check", path1Problem == null ? "path1 is safe" : "UNSAFE: " + path1Problem);
             if (wallWarning != null) telemetry.addLine("WALL WARNING: " + wallWarning);
             telemetry.update();
@@ -268,6 +272,7 @@ public class AutoPath extends LinearOpMode {
         flower.stow();
         flower.update();
 
+        scoring.checkPreloads(PRELOADED);   // can the pollen sensors see the preloads? If not, use timing
         schedule(autoRoutine());
 
         while (opModeIsActive()) {
@@ -301,6 +306,7 @@ public class AutoPath extends LinearOpMode {
             if (preloadsSkipped) telemetry.addLine("PRELOADS SKIPPED: the turret isn't homed");
             if (path1Problem != null) telemetry.addLine("NOT DRIVING, UNSAFE: " + path1Problem);
             telemetry.addData("Shots fired", "%d of %d", scoring.getShotsFired(), PRELOADED);
+            telemetry.addData("Pollen sensors", scoring.getSensorStatus());
             telemetry.addData("Transfer", scoring.getTransferState());
             telemetry.addData("Battery", "%.2f V", scoring.getBatteryVolts());
             telemetry.addData("Turret / on target", "%s / %s", turretMotor.status(), turretOnTarget());

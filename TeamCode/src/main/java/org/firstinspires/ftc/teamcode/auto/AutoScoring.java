@@ -42,13 +42,24 @@ public class AutoScoring {
     /** A speed drop bigger than this (ticks/s) counts as one shot. */
     public static double SHOT_DIP_TPS = 120;
 
+    /**
+     * shootUntilEmpty() stops when sensor A has been clear for this much FEEDING time. Waiting for the wheel
+     * doesn't count. It must be longer than BOTH: the gap between two pollen, and the time a pollen takes to
+     * get from A to the flywheel (or the last one stays inside). >>> Placeholder: measure on v2.
+     */
+    public static double EMPTY_CONFIRM_SEC = 0.5;
+
     private final Shooter shooter;
     private final Intake intake;
     private final Transfer transfer;
+    private final PollenSensors sensors;
 
     private boolean intaking = false;
     private boolean shooting = false;
     private boolean intakeWhileShooting = false;
+    private boolean untilEmpty = false;      // stop when sensor A says the robot is empty
+    private double clearWhileFeeding = 0;    // seconds
+    private final ElapsedTime loopTimer = new ElapsedTime();
     private int shotsWanted = 0;
     private int shotsFired = 0;
     private boolean armed = false;
@@ -58,6 +69,7 @@ public class AutoScoring {
         shooter = new Shooter(hardwareMap);
         intake = new Intake(hardwareMap);
         transfer = new Transfer(hardwareMap);
+        sensors = new PollenSensors(hardwareMap);
     }
 
     // ---------------- Shooter ----------------
@@ -94,11 +106,23 @@ public class AutoScoring {
      */
     public void shoot(int count, boolean runIntake) {
         intakeWhileShooting = runIntake;
+        untilEmpty = false;
+        clearWhileFeeding = 0;
         shooting = true;
         shotsWanted = count;
         shotsFired = 0;
         armed = false;
         sinceLastShot.reset();
+    }
+
+    /**
+     * Shoot until sensor A says the robot is empty. Returns right away.
+     * Backup 1: NO_SHOT_TIMEOUT_SEC, in case A gets stuck.
+     * Backup 2: the shot counter. If the sensors aren't working, this is exactly shoot(count, runIntake).
+     */
+    public void shootUntilEmpty(int count, boolean runIntake) {
+        shoot(count, runIntake);
+        untilEmpty = true;
     }
 
     /** True when the requested shots have been fired, or the robot ran out. */
@@ -108,7 +132,10 @@ public class AutoScoring {
 
     // ---------------- Intake ----------------
 
-    /** Start the intake. It keeps running until stopIntake(). Returns right away. */
+    /**
+     * Start the intake. It runs until stopIntake(), or until sensor B says the robot is full. After that it
+     * stays off until you call startIntake() again. Returns right away.
+     */
     public void startIntake() { intaking = true; }
 
     public void stopIntake() { intaking = false; }
@@ -121,11 +148,29 @@ public class AutoScoring {
         update();
     }
 
+    // ---------------- Pollen sensors ----------------
+
+    /** For INIT: read the pollen sensors for the screen. Only reads, so nothing moves. */
+    public void readSensorsInInit() {
+        if (!PollenSensors.SENSORS_INSTALLED) return;
+        shooter.readOnly();   // clears the bulk cache, so the readings are new
+        sensors.update();
+    }
+
+    /** Call once at START: if a sensor can't see the preloads, Auto uses timing instead. */
+    public void checkPreloads(int preloaded) { sensors.checkPreloads(preloaded); }
+
     // ---------------- Call every loop ----------------
 
     /** Call EVERY loop, before follower.update(). Runs the shooter, intake and transfer. */
     public void update() {
         shooter.update();
+        sensors.update();
+        double dt = loopTimer.seconds();
+        loopTimer.reset();
+
+        // Full: stop the intake, and leave it off even if the pollen shifts while driving.
+        if (sensors.working() && sensors.isFull()) intaking = false;
 
         boolean intakeOn = intaking || (shooting && intakeWhileShooting);
         if (intakeOn) intake.in();
@@ -147,7 +192,16 @@ public class AutoScoring {
                     shotsFired++;
                 }
             }
-            if (shotsFired >= shotsWanted || sinceLastShot.seconds() > NO_SHOT_TIMEOUT_SEC) {
+            boolean done = shotsFired >= shotsWanted;
+            if (untilEmpty && sensors.working()) {
+                // Only count time while the transfer feeds: between shots it stops, and A can be clear.
+                if (sensors.hasPollen()) clearWhileFeeding = 0;
+                else if (transfer.getState() == Transfer.State.FEEDING) clearWhileFeeding += dt;
+                // The shot counter isn't used here: it can be wrong, and a pollen can sit between A and the
+                // flywheel, where no sensor sees it.
+                done = clearWhileFeeding >= EMPTY_CONFIRM_SEC;
+            }
+            if (done || sinceLastShot.seconds() > NO_SHOT_TIMEOUT_SEC) {
                 shooting = false;
             }
         }
@@ -161,5 +215,6 @@ public class AutoScoring {
     public double getShooterVelocity() { return shooter.getVelocityTps(); }
     public double getShooterTarget() { return shooter.controller.getTarget(); }
     public double getBatteryVolts() { return shooter.getBatteryVolts(); }
+    public String getSensorStatus() { return sensors.status(); }
     public String getTransferState() { return String.valueOf(transfer.getState()); }
 }
