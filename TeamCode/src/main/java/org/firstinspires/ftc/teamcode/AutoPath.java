@@ -11,6 +11,7 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.*;
+import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
@@ -38,7 +39,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   1. spin up the flywheel, wait for the turret to aim at your alliance's hive,
  *      then shoot the preloaded scoring elements from the starting spot
  *   2. turn and drive along path1 to the end point, with the intake ON to pick up pollen
- *   3. stop everything at the end of the path
+ *   3. stop everything at the end of the path (or when PATH1_TIME_LIMIT_SEC runs out)
  * Change PRELOADED and RUN_INTAKE_FOR_PRELOADS just inside the class.
  *
  * Pedro Pathing drives the robot. AutoScoring (auto/AutoScoring.java) runs the
@@ -68,6 +69,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   waitUntil(() -> scoring.isDoneShooting())   WAITS until something is true
  *   waitMs(500)                                 WAITS this many milliseconds
  *   follow(follower, path2())                   DRIVES a path, moves on when it's finished
+ *   race(A, B)                                  RUNS A and B together, moves on when ONE finishes
  * Ivy docs: https://pedropathing.com/docs/ivy/utilities-and-decorators
  *
  * TIPS:
@@ -100,6 +102,13 @@ public class AutoPath extends LinearOpMode {
      * start driving anyway, so a problem can't use up all of Auto.
      */
     public static double PRELOAD_TIME_LIMIT_SEC = 12.0;
+
+    // ======================= DRIVE SETTINGS =======================
+    /**
+     * Safety limit: if path1 takes longer than this many seconds (for example, the robot is
+     * blocked), stop the robot and go to the next step. Keep it longer than a normal drive.
+     */
+    public static double PATH1_TIME_LIMIT_SEC = 8.0;
 
     // ======================= TURRET SETTINGS =======================
     /** The turret must point this close (degrees) to the hive before shooting. */
@@ -162,8 +171,14 @@ public class AutoPath extends LinearOpMode {
                 // ---- 2. Turn and drive to the end point, intake ON the whole way ----
                 // The intake starts first, then follow() drives path1. follow() moves on
                 // to the next step when the robot finishes the path.
+                // race() runs the drive and a timer together, and moves on when ONE finishes.
+                // If the timer wins, follower.stop() is needed: without it, Pedro would keep driving.
                 instant(() -> scoring.startIntake()),
-                follow(follower, path1()),
+                race(
+                        follow(follower, path1()),
+                        sequential(
+                                waitMs(PATH1_TIME_LIMIT_SEC * 1000),
+                                instant(() -> follower.stop()))),
 
                 // ---- 3. End of the path: stop the intake, transfer and shooter ----
                 instant(() -> scoring.stopAll())
