@@ -1,0 +1,7 @@
+# Build output (remade on every build)
+build/
+.gradle/
+
+# Settings for one computer only
+.idea/
+local.properties
