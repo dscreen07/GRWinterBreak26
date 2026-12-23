@@ -73,7 +73,7 @@ public class AimTestTeleOp extends OpMode {
         MotorTurretActuator.forgetHome();   // turret was placed by hand: always home fresh here
         TurretActuator act = TEST_BOT_SERVO
                 ? new ServoTurretActuator(hardwareMap, "turret", null)   // pass "turretFeedback" if the Axon feedback wire is on an analog port
-                : new MotorTurretActuator(hardwareMap, "turret", "turretHome");   // "turretHome" = magnetic switch digital port name
+                : new MotorTurretActuator(hardwareMap, "turret", "turretHome");   // "turretHome" = homing switch digital port name
         turret = new Turret(act);
         turretAct = act;
     }
@@ -91,6 +91,7 @@ public class AimTestTeleOp extends OpMode {
             }
             telemetry.addData("start heading from tags (deg)", "%.1f  (%d frames)", Math.toDegrees(tagHeading), hCount);
             telemetry.addData("heading used at START", HEADING_FROM_TAGS ? "from tags" : "90 (square start)");
+            if (!TEST_BOT_SERVO) telemetry.addLine(MotorTurretActuator.placementTip());
             telemetry.addLine("Keep the robot still. Press START when the heading is steady.");
             telemetry.update();
         }

@@ -116,7 +116,7 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
         FlowerArm flower = new FlowerArm(hardwareMap);   // starts STOWED (up) at Start
 
         // Turret: keeps its zero from Auto. Without Auto, it homes right after START,
-        // so place it at its tape mark.
+        // so place it just before the homing switch.
         MotorTurretActuator turretMotor = new MotorTurretActuator(hardwareMap, "turret", "turretHome");
         Turret turret = new Turret(turretMotor);
 
@@ -154,7 +154,7 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
                 telemetry.addData("Start heading from tags", hCount > 0
                         ? String.format("%.1f deg (%d frames)", Math.toDegrees(Math.atan2(hSumSin, hSumCos)), hCount)
                         : "no tag seen: using 90");
-                telemetry.addLine("Turret at its tape mark? It homes right after Start.");
+                telemetry.addLine(MotorTurretActuator.placementTip());
             }
             telemetry.update();
         }

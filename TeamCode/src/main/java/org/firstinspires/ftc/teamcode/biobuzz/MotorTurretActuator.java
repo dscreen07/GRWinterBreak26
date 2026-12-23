@@ -15,11 +15,14 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
  * The numbers below are from the v1 robot. They are starting points: measure them again.
  *
  * Zeroing:
- *  - A magnet on the 119T turret pulley (turns with the launcher) passes a switch fixed to the frame.
- *  - HOMING: after START, the turret sweeps slowly around where it was placed until it finds the magnet.
- *    It does not aim until homing is done.
- *  - RE-ZEROING: every slow pass over the magnet re-measures zero at the CENTER of the trigger zone,
- *    so a skipped belt tooth is corrected the next time the turret passes the magnet.
+ *  - The homing switch is built into the turret base. It triggers over a small zone once per turn.
+ *  - HOMING: after START, the turret turns slowly ONE way (HOMING_DIR) until it has passed all the way
+ *    over the switch. Zero = the CENTER of the zone. If it hasn't found it after HOMING_TIME_LIMIT_SEC,
+ *    the motor turns off. The turret does not aim until homing is done.
+ *    Place the turret just before the switch, so homing is quick.
+ *  - RE-ZEROING: every slow pass over the switch in the homing direction measures zero again, so a
+ *    skipped belt tooth is corrected. Passes the other way are ignored: a switch turns on and off at
+ *    slightly different spots in each direction, which would move zero back and forth.
  *  - AUTO -> TELEOP: the zero is remembered (static) from one OpMode to the next, and the encoder
  *    is NOT reset, so TeleOp aims right away instead of homing from wherever Auto left the turret.
  *    Auto and the test OpModes call forgetHome() first, so they always home fresh.
@@ -41,10 +44,10 @@ public class MotorTurretActuator implements TurretActuator {
     public static boolean GEAR_RATIO_CONFIRMED = false;
     public static boolean REVERSED = true;   // comp bot: counterclockwise (seen from above) must read POSITIVE (set in step 6)
 
-    // ---- magnetic switch ----
-    /** true if the switch reads LOW (getState() == false) when the magnet is present. Check yours. */
+    // ---- homing switch ----
+    /** true if the switch reads LOW (getState() == false) when the turret is at the switch. >>> Test on the robot. */
     public static boolean HOME_ACTIVE_LOW = true;
-    /** Turret angle (radians, relative to robot forward, CCW +) at the CENTER of the magnet's trigger zone. Measure on the robot. */
+    /** Turret angle (radians, relative to robot forward, CCW +) at the CENTER of the switch zone. >>> Measure on the robot. */
     public static double HOME_ANGLE = Math.toRadians(62.95);   // trimmed live 2026-12-03 so turret 0 = launcher straight ahead (was 74.45)
     /** Ignore a pass if the trigger zone looks wider than this (bad reading / stopped mid-zone and wiggled). */
     public static double MAX_ZONE_DEG = 30.0;
@@ -54,9 +57,18 @@ public class MotorTurretActuator implements TurretActuator {
     /** Only re-zero on passes slower than this, so a fast swing can't smear the edges. */
     public static double MAX_REZERO_SPEED_DEG_S = 120.0;
 
-    // ---- homing sweep ----
-    /** The turret must be placed within about this many degrees of the magnet before START. */
-    public static double HOMING_WINDOW_DEG = 35.0;   // start within 35 deg of the magnet (74 deg left); worst case reaches ~145 deg, under the 158 limit
+    // ---- homing ----
+    /** Which way the turret turns to find the switch: +1 = left (counterclockwise), -1 = right. */
+    public static int HOMING_DIR = 1;
+    /**
+     * Homing gives up after this many seconds and turns the motor off.
+     * >>> PLACEHOLDER: time one full turn at HOMING_POWER on the robot, then add a margin.
+     */
+    public static double HOMING_TIME_LIMIT_SEC = 6.0;
+    /**
+     * Raising this changes where the switch triggers (a faster turret moves further before the code sees
+     * the switch), so trim HOME_ANGLE again after ANY change.
+     */
     public static double HOMING_POWER = 0.10;   // comp bot: 0.08 stalled, 0.10 sweeps (2026-12-03)
 
     // ---- control: TODO tune on the comp bot ----
@@ -79,13 +91,15 @@ public class MotorTurretActuator implements TurretActuator {
     private final DigitalChannel home;   // null = no switch: turret must start at HOME_ANGLE
     private final double ticksPerRad;
 
-    private double zeroTicks = 0;        // encoder count at the magnet center
+    private double zeroTicks = 0;        // encoder count at the center of the switch zone
     private boolean homed;
     private boolean inZone = false;
     private int entryTicks = 0;
-    private int homingStartTicks = 0;
-    private int homingDir = 1;
-    private int homingLegs = 0;
+    private boolean goodEntry = false;   // the pass started the right way: homing direction, not too fast
+    private boolean firstLook = true;
+    private int lastPos = 0;
+    private int moveDir = 0;             // which way the turret really moved last: +1 left, -1 right
+    private long homingStartNs = 0;      // 0 = homing hasn't started
 
     // Remembered between OpModes (same robot app session).
     private static boolean sessionHomed = false;
@@ -102,7 +116,7 @@ public class MotorTurretActuator implements TurretActuator {
     public boolean homingFailed = false;
     public double lastCorrectionDeg = Double.NaN;   // how far zero moved at the last re-zero (belt skip shows here)
     public int zeroCount = 0;
-    public int falseTriggers = 0;                   // big position mismatches seen at the magnet
+    public int falseTriggers = 0;                   // big position mismatches seen at the switch
     public double lastFalseTriggerDeg = Double.NaN; // size of the last mismatch (deg)
     public boolean zeroSuspect = false;             // true = turret stopped, restart the OpMode to re-home
 
@@ -138,62 +152,86 @@ public class MotorTurretActuator implements TurretActuator {
         return homed ? "homed" : "homing...";
     }
 
-    private boolean magnetPresent() {
+    /** For the INIT screen: where to place the turret by hand. */
+    public static String placementTip() {
+        return "Place the turret just before the switch. It homes by turning " + (HOMING_DIR > 0 ? "LEFT" : "RIGHT") + ".";
+    }
+
+    private boolean atSwitch() {
         boolean s = home.getState();
         return HOME_ACTIVE_LOW ? !s : s;
     }
 
     @Override public double angle() { return (motor.getCurrentPosition() - zeroTicks) / ticksPerRad + HOME_ANGLE; }
 
-    /** Watch the magnet every loop: find the center of each pass and re-zero on it. */
-    private void watchMagnet() {
+    /**
+     * Watch the switch every loop: find the center of each good pass and zero on it.
+     * A good pass goes all the way over the switch in the homing direction, and not too fast.
+     */
+    private void watchSwitch() {
         if (home == null) return;
         int pos = motor.getCurrentPosition();
-        boolean present = magnetPresent();
+        boolean present = atSwitch();
+        if (firstLook) {
+            // Starting ON the switch: this pass began in the middle of the zone, so its center would
+            // be wrong. goodEntry stays false, and the pass is ignored.
+            firstLook = false;
+            inZone = present;
+            lastPos = pos;
+        }
+        if (pos != lastPos) moveDir = pos > lastPos ? 1 : -1;
+        lastPos = pos;
+
+        // Homing itself may be faster than the re-zero limit: it always runs at the same slow power.
+        double speedDegS = Math.toDegrees(Math.abs(motor.getVelocity()) / ticksPerRad);
+        boolean goodPass = moveDir == HOMING_DIR && (speedDegS < MAX_REZERO_SPEED_DEG_S || !homed);
+
         if (present && !inZone) {
             inZone = true;
             entryTicks = pos;
+            goodEntry = goodPass;
         } else if (!present && inZone) {
             inZone = false;
-            double zoneDeg = Math.toDegrees(Math.abs(pos - entryTicks) / ticksPerRad);
-            double speedDegS = Math.toDegrees(Math.abs(motor.getVelocity()) / ticksPerRad);
-            if (zoneDeg > 0.2 && zoneDeg < MAX_ZONE_DEG && (speedDegS < MAX_REZERO_SPEED_DEG_S || !homed)) {
-                double mid = (entryTicks + pos) / 2.0;
-                if (homed) {
-                    // Wrapped, because after a full turn the switch is at the same angle again:
-                    // 360 degrees of ticks is a correction of 0, not a mistake.
-                    double corrDeg = Math.toDegrees(Turret.wrap((mid - zeroTicks) / ticksPerRad));
-                    if (Math.abs(corrDeg) > MAX_REZERO_CORRECTION_DEG) {
-                        falseTriggers++;
-                        lastFalseTriggerDeg = corrDeg;
-                        zeroSuspect = true;   // position lost: stop the turret until re-homed
-                        sessionHomed = false;
-                        return;
-                    }
-                    lastCorrectionDeg = corrDeg;
-                }
-                zeroTicks = mid;
-                homed = true;
-                zeroCount++;
-                sessionHomed = true;
-                sessionZeroTicks = mid;
+            double zoneDeg = Math.toDegrees((pos - entryTicks) * HOMING_DIR / ticksPerRad);
+            if (goodEntry && goodPass && zoneDeg > 0.2 && zoneDeg < MAX_ZONE_DEG) {
+                setZero((entryTicks + pos) / 2.0);
             }
         }
     }
 
-    /** One loop of the homing sweep: out one way, then the other, within HOMING_WINDOW_DEG of the start. */
+    /** A good pass ended: use the center of the zone as the new zero, unless it's too far off. */
+    private void setZero(double mid) {
+        if (homed) {
+            // Wrapped, because after a full turn the switch is at the same angle again:
+            // 360 degrees of ticks is a correction of 0, not a mistake.
+            double corrDeg = Math.toDegrees(Turret.wrap((mid - zeroTicks) / ticksPerRad));
+            if (Math.abs(corrDeg) > MAX_REZERO_CORRECTION_DEG) {
+                falseTriggers++;
+                lastFalseTriggerDeg = corrDeg;
+                zeroSuspect = true;   // position lost: stop the turret until re-homed
+                sessionHomed = false;
+                return;
+            }
+            lastCorrectionDeg = corrDeg;
+        }
+        zeroTicks = mid;
+        homed = true;
+        zeroCount++;
+        sessionHomed = true;
+        sessionZeroTicks = mid;
+    }
+
+    /** One loop of homing: turn one way until watchSwitch() finds the switch, or time runs out. */
     private void homingStep() {
-        int pos = motor.getCurrentPosition();
-        if (homingLegs == 0) { homingStartTicks = pos; homingLegs = 1; }
-        double travelDeg = Math.toDegrees((pos - homingStartTicks) / ticksPerRad);
-        if (homingDir > 0 && travelDeg > HOMING_WINDOW_DEG) { homingDir = -1; homingLegs++; }
-        if (homingDir < 0 && travelDeg < -HOMING_WINDOW_DEG) { homingDir = 1; homingLegs++; }
-        if (homingLegs > 3) {                 // swept both ways and back: no magnet found
+        long now = System.nanoTime();
+        if (homingStartNs == 0) homingStartNs = now;   // first loop after START
+        if ((now - homingStartNs) / 1e9 > HOMING_TIME_LIMIT_SEC) {
             homingFailed = true;
             motor.setPower(0);
             return;
         }
-        motor.setPower(homingDir * HOMING_POWER);
+        turnDir = HOMING_DIR;
+        motor.setPower(HOMING_DIR * HOMING_POWER);
     }
 
     /** Shortest way to the target (radians, + = left), without switching direction near 180 degrees. */
@@ -208,7 +246,7 @@ public class MotorTurretActuator implements TurretActuator {
 
     @Override public void setAngle(double angleRad, double headingRate) {
         if (!GEAR_RATIO_CONFIRMED) { motor.setPower(0); return; }
-        watchMagnet();
+        watchSwitch();
         if (zeroSuspect) { motor.setPower(0); return; }   // never drive on a position we know is wrong
         if (!homed) {
             if (!homingFailed) homingStep(); else motor.setPower(0);

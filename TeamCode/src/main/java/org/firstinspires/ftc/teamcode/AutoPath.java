@@ -33,11 +33,13 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  * ============================== HOW THIS AUTO WORKS ==============================
  *
  * BEFORE START (INIT): press X to switch alliance RED <-> BLUE. Nothing moves during INIT.
- *   Place the turret at its tape mark (near the magnet). It homes right after START.
+ *   Place the turret just before the homing switch (the INIT screen says which way it turns).
+ *   It homes right after START.
  *
  * ORDER (all in autoRoutine()):
  *   1. spin up the flywheel, wait for the turret to aim at your alliance's hive,
  *      then shoot the preloaded scoring elements from the starting spot
+ *      (if the turret couldn't home, skip the preloads: it could be pointing anywhere)
  *   2. turn and drive along path1 to the end point, with the intake ON to pick up pollen
  *   3. stop everything at the end of the path (or when PATH1_TIME_LIMIT_SEC runs out)
  * Change PRELOADED and RUN_INTAKE_FOR_PRELOADS just inside the class.
@@ -101,7 +103,7 @@ public class AutoPath extends LinearOpMode {
      * Safety limit: stop trying to shoot preloads after this many seconds and
      * start driving anyway, so a problem can't use up all of Auto.
      */
-    public static double PRELOAD_TIME_LIMIT_SEC = 12.0;
+    public static double PRELOAD_TIME_LIMIT_SEC = 14.0;   // was 12.0 until 2026-12-23: homing can now use more of it
 
     // ======================= DRIVE SETTINGS =======================
     /**
@@ -113,8 +115,12 @@ public class AutoPath extends LinearOpMode {
     // ======================= TURRET SETTINGS =======================
     /** The turret must point this close (degrees) to the hive before shooting. */
     public static double AIM_TOLERANCE_DEG = 3.0;
-    /** Shoot anyway after this many seconds if the turret isn't on target (homing problem). */
-    public static double TURRET_WAIT_LIMIT_SEC = 4.0;
+    /**
+     * Longest wait for the turret to home and aim. Made from the homing limit, so Auto never gives up
+     * while the turret is still allowed to home. The extra 1.5 seconds is for aiming.
+     * After this: shoot anyway if the turret is homed, skip the preloads if it isn't. (Was 4.0 until 2026-12-23)
+     */
+    public static double TURRET_WAIT_LIMIT_SEC = MotorTurretActuator.HOMING_TIME_LIMIT_SEC + 1.5;
 
     /**
      * The paths below are drawn for ONE alliance. They are NOT mirrored for the other.
@@ -145,6 +151,7 @@ public class AutoPath extends LinearOpMode {
 
     // Timer for the preload safety limit.
     private final ElapsedTime preloadTimer = new ElapsedTime();
+    private boolean preloadsSkipped = false;   // for telemetry
 
     // Autonomous routine. Steps run one after another, top to bottom.
     public Command autoRoutine() {
@@ -159,11 +166,16 @@ public class AutoPath extends LinearOpMode {
                 }),
                 // The turret homes, then aims at the hive. Wait for it (with a time limit).
                 waitUntil(() -> turretOnTarget() || preloadTimer.seconds() > TURRET_WAIT_LIMIT_SEC),
-                instant(() -> scoring.shoot(PRELOADED, RUN_INTAKE_FOR_PRELOADS)),
-                // Wait until all preloads are fired (or the robot is empty),
-                // but never longer than PRELOAD_TIME_LIMIT_SEC.
-                waitUntil(() -> scoring.isDoneShooting()
-                        || preloadTimer.seconds() > PRELOAD_TIME_LIMIT_SEC),
+                // conditional(question, A, B) runs A if the answer is yes, B if it's no.
+                conditional(() -> turretKnowsAngle(),
+                        sequential(
+                                instant(() -> scoring.shoot(PRELOADED, RUN_INTAKE_FOR_PRELOADS)),
+                                // Wait until all preloads are fired (or the robot is empty),
+                                // but never longer than PRELOAD_TIME_LIMIT_SEC.
+                                waitUntil(() -> scoring.isDoneShooting()
+                                        || preloadTimer.seconds() > PRELOAD_TIME_LIMIT_SEC)),
+                        // Not homed: the turret could be pointing anywhere, so don't shoot.
+                        instant(() -> preloadsSkipped = true)),
                 instant(() -> scoring.stopShooter()),
                 // >>> If Auto shoots again later, delete the stopShooter() step above
                 //     so the flywheel doesn't have to spin up again.
@@ -212,7 +224,7 @@ public class AutoPath extends LinearOpMode {
         // Flower arm: found here, but it does NOT move during INIT.
         flower = new FlowerArm(hardwareMap);
 
-        // Turret: placed by hand at its tape mark, so it always homes fresh after START.
+        // Turret: placed by hand just before the homing switch, so it always homes fresh after START.
         MotorTurretActuator.forgetHome();
         turretMotor = new MotorTurretActuator(hardwareMap, "turret", "turretHome");
         turret = new Turret(turretMotor);
@@ -233,7 +245,7 @@ public class AutoPath extends LinearOpMode {
                 telemetry.addLine("WARNING: the paths are drawn for " + PATH_ALLIANCE
                         + ". They will drive the " + PATH_ALLIANCE + " route.");
             }
-            telemetry.addLine("Turret at its tape mark? It homes right after Start.");
+            telemetry.addLine(MotorTurretActuator.placementTip());
             telemetry.update();
         }
         if (isStopRequested()) return;
@@ -272,6 +284,7 @@ public class AutoPath extends LinearOpMode {
 
             telemetry.addData("Shooter", "%.0f / %.0f tps  %s", scoring.getShooterVelocity(),
                     scoring.getShooterTarget(), scoring.isShooterReady() ? "READY" : "");
+            if (preloadsSkipped) telemetry.addLine("PRELOADS SKIPPED: the turret isn't homed");
             telemetry.addData("Shots fired", "%d of %d", scoring.getShotsFired(), PRELOADED);
             telemetry.addData("Transfer", scoring.getTransferState());
             telemetry.addData("Battery", "%.2f V", scoring.getBatteryVolts());
@@ -282,10 +295,14 @@ public class AutoPath extends LinearOpMode {
         scoring.stopAll();
     }
 
-    /** True when the turret knows where it is and points at the hive. */
+    /** True when the turret knows its angle and points at the hive. */
     private boolean turretOnTarget() {
-        return turretMotor.isHomed() && !turretMotor.zeroSuspect
-                && Math.abs(turret.aimErrorDeg()) < AIM_TOLERANCE_DEG;
+        return turretKnowsAngle() && Math.abs(turret.aimErrorDeg()) < AIM_TOLERANCE_DEG;
+    }
+
+    /** True when the turret is homed and hasn't lost its position since. */
+    private boolean turretKnowsAngle() {
+        return turretMotor.isHomed() && !turretMotor.zeroSuspect;
     }
 
     // Drives in a straight line from start to path1. linear(start, path1) means
