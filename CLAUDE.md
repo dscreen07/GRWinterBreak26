@@ -102,8 +102,8 @@ Free: D-pad left, D-pad right, start. Keep the TeleOp's header comment up to dat
 
 - The turret, camera and Pedro values in the code are from v1. They are **starting points only**:
   re-measure or re-tune them on this robot.
-- The turret code is still written for the v1 turret: limited range, 1150 RPM motor through a
-  38T → 119T pulley, magnet switch, cable limits (`MIN_ANGLE`, `MAX_ANGLE`, `HOMING_WINDOW_DEG`).
+- The turret code is written for the Infinite Turret. **Never run it on the v1 turret:** it has no
+  cable limits, so it could wrap and tear the wires.
 - Only the turret values marked in the code and the camera yaw and pitch are dated 2026-12-03.
 
 ## Turret: BSRKR Infinite Turret
@@ -128,18 +128,42 @@ Free: D-pad left, D-pad right, start. Keep the TeleOp's header comment up to dat
   in `VisionRelocalizer` (turret guide Part C) before trusting vision corrections.
 - Intake, transfer, flower arm and shooter carry over unchanged.
 
-### Turret code changes for the Infinite Turret
+### How the turret code works
 
-- Remove `MIN_ANGLE` / `MAX_ANGLE` limits, `clamped`, and the `HOMING_WINDOW_DEG` sweep.
-- **Shortest way around:** wrap the aim error to −180°..+180° (from +170° to −170° is 20°).
-- **Homing:** after START only, turn slowly one way until the switch triggers. That takes at
-  most one turret turn, so the time limit = one turn at `HOMING_POWER`, plus margin.
-  **The v1 homing has no time limit:** it stops after a set distance, so a stalled turret keeps
-  pushing. The new homing must have one (hard rule 7).
-- Keep: the zero carried from Auto into TeleOp (`forgetHome()` in Auto and test OpModes),
-  re-zeroing at the switch, `zeroSuspect` / POSITION LOST, kS/kP/kD/kV control, deadband.
-- Re-measure everything on this robot (`GEAR_RATIO`, `REVERSED`, `HOME_ANGLE`, gains,
-  `TURRET_OFF_X/Y`) by following the turret guide.
+Tested with a simulated turret only. **Not tested on the robot yet.**
+
+- **Motor off until the ratio is set:** `GEAR_RATIO` is a placeholder (the v1 pulleys). The turret motor
+  stays off until `GEAR_RATIO_CONFIRMED = true`. `TurretMotorCalibration` still moves it.
+- **Shortest way around:** the aim error is wrapped to −180°..+180° (from +170° to −170° is 20°).
+  When the target is more than `FLIP_KEEP_DEG` (170°) away, the turret keeps turning the way it's
+  already turning, so it can't switch back and forth.
+- **Homing:** after START only, turn one way (`HOMING_DIR`) until the turret has passed all the way over
+  the switch. Zero = the center of the switch zone. If it starts on the switch, that first pass is
+  ignored. After `HOMING_TIME_LIMIT_SEC` the motor turns off and the screen shows HOMING FAILED.
+- **Re-zeroing:** only on passes in the homing direction, slower than `MAX_REZERO_SPEED_DEG_S`. Homing
+  itself isn't held to that speed limit. A correction over 12° means POSITION LOST: the turret stops.
+- **Auto to TeleOp:** the zero carries over. Auto and the test OpModes call `forgetHome()` to home fresh.
+- **Auto:** waits up to `HOMING_TIME_LIMIT_SEC` + 1.5 s for the turret. If it isn't homed, Auto skips the
+  preloads and still drives path1.
+- `HOMING_POWER` changes where the switch triggers: trim `HOME_ANGLE` again after any change.
+
+### Turret: test on the robot, in this order
+
+1. `TurretMotorCalibration`, turning by hand: find the switch's channel, check `HOME_ACTIVE_LOW` and
+   `REVERSED`, and check that the switch zone is under `MAX_ZONE_DEG` (30°).
+2. Same OpMode: measure `GEAR_RATIO`, enter it, then set `GEAR_RATIO_CONFIRMED = true`.
+3. Time one full turn at `HOMING_POWER`: set `HOMING_TIME_LIMIT_SEC` to that plus a margin.
+4. Unplug the switch: homing must stop at the time limit.
+5. Measure `HOME_ANGLE`, `TURRET_OFF_X/Y` and the gains (turret guide). Then +170° to −170° must move
+   20°, and several full turns must not show POSITION LOST.
+6. With the hive behind the robot, drive slowly side to side: the turret doesn't jerk back and forth.
+7. Pass the switch both ways many times: "last correction" stays under 1 degree.
+
+## Pre-match checklist
+
+- [ ] Place the turret **just before the switch, in the homing direction**. The INIT screen says which
+      way it turns. Past the switch, it needs almost a full turn to home, and Auto loses shooting time.
+- [ ] Check the alliance on the INIT screen (X switches it).
 
 ## Field coordinates
 
@@ -153,7 +177,7 @@ Free: D-pad left, D-pad right, start. Keep the TeleOp's header comment up to dat
 
 ## Open questions (ask before building on these)
 
-- Pulley tooth counts for the Infinite Turret.
+- Pulley tooth counts for the Infinite Turret (`GEAR_RATIO` is a placeholder until then).
 - Homing switch signal channel and polarity (test on the robot).
 - `RED_FORWARD_DEG` / `BLUE_FORWARD_DEG` in the TeleOp aren't measured yet.
 - The HIVE's starting UP cells (`HiveTracker` TODO in Auto and TeleOp).
@@ -164,5 +188,5 @@ Free: D-pad left, D-pad right, start. Keep the TeleOp's header comment up to dat
 
 - General Relativity: Turret Tuning & Shooting on the Move Guide:
   https://claude.ai/artifact/RnWB9UgZ5dn1usgw5DCXWN
-  (Parts A–B assume a limited-range turret: see "Turret code changes" above)
+  (Parts A–B assume a limited-range turret: see "How the turret code works" above)
 - Turret product page: https://bsrkrbotics.com/products/infinite-turret
