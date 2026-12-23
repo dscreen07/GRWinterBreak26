@@ -188,8 +188,16 @@ Then check each possible cause:
   For `POINT_TO_LEFT_IN`, do the same with the left and right sides flat on the audience wall, reading y.
 - **Field zero:** `W` should be close to 0. If it isn't, the starting pose or the field zero is off. Put the
   robot on its starting spot and tape-measure from the walls to the odometry point: it should match the start pose.
-- **Pose:** if the other three are right, the end pose is the cause. It may have been drawn as if the odometry
-  point were the robot's center (8.2 − 7.5 = 0.7 in from the wall, which would fit). Redraw it.
+- **Pose (the likely cause):** `path1` was drawn in the Pedro Visualizer with the robot's box centered on the
+  pose. But the pose is really the odometry point, which is 10.3 in from the front on v1, not 7.5. Drawn as a
+  center, the front would be 8.2 − 7.5 = 0.7 in from the wall, which fits. The readings above will confirm it.
+
+**Recommendation for v2:** measure the Pinpoint pod offsets from the robot's **geometric center**. Then the pose is
+the center, and Visualizer drawings match the real robot. After that:
+
+- Measure everything else from the center too: `POINT_TO_FRONT_IN` and `POINT_TO_LEFT_IN` (they become half the
+  length and half the width), `TURRET_OFF_X/Y`, and the camera position in `VisionRelocalizer`.
+- Re-check every path end against the WALL WARNING on Auto's INIT screen.
 
 ## Field coordinates
 
