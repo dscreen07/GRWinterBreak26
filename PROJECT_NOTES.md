@@ -37,7 +37,7 @@ if the code and this file disagree, the code is right. Point out the difference.
 
 - Small changes, one idea per commit.
 - **Straight to `main`, after a successful build:** changes that only touch comments or
-  `CLAUDE.md`, or that add a safety limit.
+  `PROJECT_NOTES.md`, or that add a safety limit.
 - **On its own branch until it's tested on the robot:** anything that changes how the robot
   moves or aims.
 - Explain each change in plain words, so the student can explain it to judges.
