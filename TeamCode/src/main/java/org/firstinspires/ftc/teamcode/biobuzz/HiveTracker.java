@@ -1,0 +1,61 @@
+package org.firstinspires.ftc.teamcode.biobuzz;
+
+import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants.Cell;
+import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants.Hive;
+
+/**
+ * Tracks which CELL of each HIVE is currently UP.
+ * Taken from the known match setup, then updated by vision (VisionRelocalizer reports which
+ * pose hypothesis fit best). Requires several consistent frames before flipping, so a single bad
+ * detection can't flip the state.
+ */
+public class HiveTracker {
+    private final Cell[] upCell = new Cell[2];          // indexed by Hive.ordinal()
+    private final int[] disagreeCount = new int[2];
+    private final long[] lastFlipMs = new long[2];
+
+    public static final int FRAMES_TO_FLIP = 3;          // TODO tune [DONE 11-18-2026]
+    public static final long SETTLE_MS = 600;            // ignore tags this long after a flip (HIVE swinging) TODO tune [DONE 11-18-2026]
+
+    public HiveTracker(Cell redUpAtStart, Cell blueUpAtStart) {
+        // Setup rule (CM 10.3.1): the CELL pointing at a FLOWER starts DOWN. Pass the other one here.
+        upCell[Hive.RED.ordinal()] = redUpAtStart;
+        upCell[Hive.BLUE.ordinal()] = blueUpAtStart;
+    }
+
+    public Cell upCell(Hive h) { return upCell[h.ordinal()]; }
+
+    /** Manual override (driver button): declare which CELL of its HIVE is up. */
+    public void setUp(Cell c, long nowMs) {
+        int h = FieldConstants.hiveOf(c).ordinal();
+        if (upCell[h] != c) lastFlipMs[h] = nowMs;   // treat as a flip: ignore that HIVE's tags while it settles
+        upCell[h] = c;
+        disagreeCount[h] = 0;
+    }
+
+    public boolean isUp(Cell c) { return upCell[FieldConstants.hiveOf(c).ordinal()] == c; }
+
+    /** True while a HIVE is probably still swinging after a flip: don't trust its tags. */
+    public boolean settling(Hive h, long nowMs) { return nowMs - lastFlipMs[h.ordinal()] < SETTLE_MS; }
+
+    /** Vision says CELL c appears to be UP (or DOWN). Flip state only after repeated agreement. */
+    public void observe(Cell c, boolean looksUp, long nowMs) {
+        int h = FieldConstants.hiveOf(c).ordinal();
+        boolean consistent = (upCell[h] == c) == looksUp;
+        if (consistent) { disagreeCount[h] = 0; return; }
+        if (++disagreeCount[h] >= FRAMES_TO_FLIP) {
+            upCell[h] = looksUp ? c : partner(c);
+            disagreeCount[h] = 0;
+            lastFlipMs[h] = nowMs;
+        }
+    }
+
+    public static Cell partner(Cell c) {
+        switch (c) {
+            case RED_FAR:  return Cell.RED_AUD;
+            case RED_AUD:  return Cell.RED_FAR;
+            case BLUE_FAR: return Cell.BLUE_AUD;
+            default:       return Cell.BLUE_FAR;
+        }
+    }
+}
