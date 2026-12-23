@@ -35,6 +35,21 @@ public final class FieldConstants {
         return cx * Math.sin(a) + cy * Math.cos(a) + OFFSET_Y;
     }
 
+    // ---------------- Hive zone: no part of the robot may ever be in here ----------------
+    // From the competition manual (49.46-49.6 in wide, 38.85-38.95 in deep, 69.5 in tall): the larger numbers.
+    // The wide side runs red to blue (x). Checked with the tags: they reach 20.9 in from the center along x,
+    // which only fits inside the wide side (24.8), not the deep side (19.5).
+    // Checked for a 13 in tall robot: the lowest a tag center or cell opening can swing is 22 in, so it
+    // didn't need to grow. (The bottoms of the cells aren't in this file: measure them on a real hive.)
+    public static final double HIVE_WIDTH_X = 49.6, HIVE_DEPTH_Y = 38.95;
+
+    private static double hiveX(int side) { return toFollowerX(side * HIVE_WIDTH_X / 2, side * HIVE_DEPTH_Y / 2); }
+    private static double hiveY(int side) { return toFollowerY(side * HIVE_WIDTH_X / 2, side * HIVE_DEPTH_Y / 2); }
+    public static double hiveMinX() { return Math.min(hiveX(-1), hiveX(1)); }
+    public static double hiveMaxX() { return Math.max(hiveX(-1), hiveX(1)); }
+    public static double hiveMinY() { return Math.min(hiveY(-1), hiveY(1)); }
+    public static double hiveMaxY() { return Math.max(hiveY(-1), hiveY(1)); }
+
     // ---------------- CELL identity ----------------
     public enum Hive { RED, BLUE }
     /** FAR = scoring side (+y), AUD = audience side (-y). */

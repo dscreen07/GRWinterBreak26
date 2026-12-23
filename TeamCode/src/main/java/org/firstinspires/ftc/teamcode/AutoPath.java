@@ -20,6 +20,7 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.auto.AutoScoring;
+import org.firstinspires.ftc.teamcode.auto.PathSafety;
 import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants;
 import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants.Cell;
 import org.firstinspires.ftc.teamcode.biobuzz.HiveTracker;
@@ -35,6 +36,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  * BEFORE START (INIT): press X to switch alliance RED <-> BLUE. Nothing moves during INIT.
  *   Place the turret just before the homing switch (the INIT screen says which way it turns).
  *   It homes right after START.
+ *   The screen also shows whether path1 is safe (auto/PathSafety.java). An UNSAFE path isn't driven.
  *
  * ORDER (all in autoRoutine()):
  *   1. spin up the flywheel, wait for the turret to aim at your alliance's hive,
@@ -152,6 +154,7 @@ public class AutoPath extends LinearOpMode {
     // Timer for the preload safety limit.
     private final ElapsedTime preloadTimer = new ElapsedTime();
     private boolean preloadsSkipped = false;   // for telemetry
+    private String path1Problem = null;        // null = path1 is safe to drive
 
     // Autonomous routine. Steps run one after another, top to bottom.
     public Command autoRoutine() {
@@ -185,12 +188,16 @@ public class AutoPath extends LinearOpMode {
                 // to the next step when the robot finishes the path.
                 // race() runs the drive and a timer together, and moves on when ONE finishes.
                 // If the timer wins, follower.stop() is needed: without it, Pedro would keep driving.
-                instant(() -> scoring.startIntake()),
-                race(
-                        follow(follower, path1()),
+                // If the path check found a problem, the robot stays where it is.
+                conditional(() -> path1Problem == null,
                         sequential(
-                                waitMs(PATH1_TIME_LIMIT_SEC * 1000),
-                                instant(() -> follower.stop()))),
+                                instant(() -> scoring.startIntake()),
+                                race(
+                                        follow(follower, path1()),
+                                        sequential(
+                                                waitMs(PATH1_TIME_LIMIT_SEC * 1000),
+                                                instant(() -> follower.stop())))),
+                        instant(() -> { })),
 
                 // ---- 3. End of the path: stop the intake, transfer and shooter ----
                 instant(() -> scoring.stopAll())
@@ -235,6 +242,9 @@ public class AutoPath extends LinearOpMode {
         vision = new VisionRelocalizer(hardwareMap.get(Limelight3A.class, "limelight"), hives);
         vision.start(0);
 
+        // Would any part of the robot touch the hive zone or cross the midline? Only math: nothing moves.
+        path1Problem = PathSafety.check("path1", path1(), PATH_ALLIANCE, false);
+
         // ---- Waiting for Start: pick the alliance with X (only buttons are read here) ----
         boolean lastXInit = false;
         while (opModeInInit()) {
@@ -246,6 +256,7 @@ public class AutoPath extends LinearOpMode {
                         + ". They will drive the " + PATH_ALLIANCE + " route.");
             }
             telemetry.addLine(MotorTurretActuator.placementTip());
+            telemetry.addData("Path check", path1Problem == null ? "path1 is safe" : "UNSAFE: " + path1Problem);
             telemetry.update();
         }
         if (isStopRequested()) return;
@@ -285,6 +296,7 @@ public class AutoPath extends LinearOpMode {
             telemetry.addData("Shooter", "%.0f / %.0f tps  %s", scoring.getShooterVelocity(),
                     scoring.getShooterTarget(), scoring.isShooterReady() ? "READY" : "");
             if (preloadsSkipped) telemetry.addLine("PRELOADS SKIPPED: the turret isn't homed");
+            if (path1Problem != null) telemetry.addLine("NOT DRIVING, UNSAFE: " + path1Problem);
             telemetry.addData("Shots fired", "%d of %d", scoring.getShotsFired(), PRELOADED);
             telemetry.addData("Transfer", scoring.getTransferState());
             telemetry.addData("Battery", "%.2f V", scoring.getBatteryVolts());
