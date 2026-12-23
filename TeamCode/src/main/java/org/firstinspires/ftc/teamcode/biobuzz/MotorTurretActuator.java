@@ -6,8 +6,13 @@ import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 /**
- * COMP BOT: goBILDA 1150 rpm Yellow Jacket turret (38T motor pulley -> 119T turret pulley) with your own
- * P + feedforward loop, zeroed by a MAGNETIC LIMIT SWITCH.
+ * BSRKR Infinite Turret: goBILDA 1150 rpm Yellow Jacket motor, belt and pulleys, with your own
+ * P + feedforward loop, zeroed by a homing switch.
+ *
+ * The turret can turn forever (no cable limits), so it always takes the SHORTEST WAY to the target:
+ * from +170 to -170 degrees is a 20 degree move, not 340.
+ *
+ * The numbers below are from the v1 robot. They are starting points: measure them again.
  *
  * Zeroing:
  *  - A magnet on the 119T turret pulley (turns with the launcher) passes a switch fixed to the frame.
@@ -24,9 +29,16 @@ public class MotorTurretActuator implements TurretActuator {
     // ---- hardware: TODO confirm on the comp bot ----
     /** Encoder ticks per motor OUTPUT rev. 1150 rpm Yellow Jacket (5203-2402-0005, 5.2:1): 145.1 per spec sheet. */
     public static double MOTOR_TICKS_PER_REV = 145.1;
-    /** MOTOR revs per ONE TURRET rev. Comp bot: 38T motor pulley -> 119T turret pulley = 3.1316. ~454 ticks per turret rev. */
+    /**
+     * MOTOR revs per ONE TURRET rev = turret pulley teeth / motor pulley teeth.
+     * >>> PLACEHOLDER: this is the v1 value (38T -> 119T). The new pulley sizes aren't decided yet.
+     */
     public static double GEAR_RATIO = 119.0 / 38.0;
-    public static double MIN_ANGLE = Math.toRadians(-197), MAX_ANGLE = Math.toRadians(147);   // cable limits shifted with the HOME_ANGLE trim: true limits ~-207.2 / +157.3, minus ~10 deg
+    /**
+     * >>> Set to true AFTER you enter the real GEAR_RATIO. While it's false the turret motor stays off,
+     *     because a wrong ratio makes every angle wrong.
+     */
+    public static boolean GEAR_RATIO_CONFIRMED = false;
     public static boolean REVERSED = true;   // comp bot: counterclockwise (seen from above) must read POSITIVE (set in step 6)
 
     // ---- magnetic switch ----
@@ -55,6 +67,12 @@ public class MotorTurretActuator implements TurretActuator {
     public static double MAX_POWER = 0.4;      // fast, low-reduction turret: raise only after tuning
     /** Below this chassis-turn speed (ticks/s of turret, ~5 deg/s), don't add the friction kick for tracking. */
     public static double TRACK_MIN_TICKS_S = 6;
+    /**
+     * When the target is almost straight behind the launcher, left and right are equally short, so tiny
+     * changes could make the turret switch direction over and over. If the target is more than this many
+     * degrees away, keep turning the way the turret is already turning.
+     */
+    public static double FLIP_KEEP_DEG = 170.0;
     public static double DEADBAND_TICKS = 2;   // ~1.6 deg of turret: stops the 1-tick hunting/whine at the target
 
     private final DcMotorEx motor;
@@ -77,6 +95,7 @@ public class MotorTurretActuator implements TurretActuator {
     public static void forgetHome() { sessionHomed = false; }
 
     private double lastErr = Double.NaN;
+    private double turnDir = 0;          // which way the turret was last told to turn: +1 left, -1 right
     private long lastNs = 0;
 
     // telemetry
@@ -108,7 +127,16 @@ public class MotorTurretActuator implements TurretActuator {
         }
     }
 
-    public boolean isHomed() { return homed; }
+    /** True when the turret knows its angle. Never true until the gear ratio is confirmed. */
+    public boolean isHomed() { return GEAR_RATIO_CONFIRMED && homed; }
+
+    /** Short message for the Driver Hub: what the turret is doing, or what's wrong. */
+    public String status() {
+        if (!GEAR_RATIO_CONFIRMED) return "OFF: SET GEAR_RATIO";
+        if (zeroSuspect) return "POSITION LOST: restart the OpMode";
+        if (homingFailed) return "HOMING FAILED";
+        return homed ? "homed" : "homing...";
+    }
 
     private boolean magnetPresent() {
         boolean s = home.getState();
@@ -116,8 +144,6 @@ public class MotorTurretActuator implements TurretActuator {
     }
 
     @Override public double angle() { return (motor.getCurrentPosition() - zeroTicks) / ticksPerRad + HOME_ANGLE; }
-    @Override public double minAngle() { return MIN_ANGLE; }
-    @Override public double maxAngle() { return MAX_ANGLE; }
 
     /** Watch the magnet every loop: find the center of each pass and re-zero on it. */
     private void watchMagnet() {
@@ -134,7 +160,9 @@ public class MotorTurretActuator implements TurretActuator {
             if (zoneDeg > 0.2 && zoneDeg < MAX_ZONE_DEG && (speedDegS < MAX_REZERO_SPEED_DEG_S || !homed)) {
                 double mid = (entryTicks + pos) / 2.0;
                 if (homed) {
-                    double corrDeg = Math.toDegrees((mid - zeroTicks) / ticksPerRad);
+                    // Wrapped, because after a full turn the switch is at the same angle again:
+                    // 360 degrees of ticks is a correction of 0, not a mistake.
+                    double corrDeg = Math.toDegrees(Turret.wrap((mid - zeroTicks) / ticksPerRad));
                     if (Math.abs(corrDeg) > MAX_REZERO_CORRECTION_DEG) {
                         falseTriggers++;
                         lastFalseTriggerDeg = corrDeg;
@@ -168,7 +196,18 @@ public class MotorTurretActuator implements TurretActuator {
         motor.setPower(homingDir * HOMING_POWER);
     }
 
+    /** Shortest way to the target (radians, + = left), without switching direction near 180 degrees. */
+    private double shortestError(double angleRad) {
+        double err = Turret.wrap(angleRad - angle());
+        if (Math.abs(err) > Math.toRadians(FLIP_KEEP_DEG) && err * turnDir < 0) {
+            err += turnDir * 2 * Math.PI;   // same target, reached the way the turret is already turning
+        }
+        turnDir = Math.signum(err);
+        return err;
+    }
+
     @Override public void setAngle(double angleRad, double headingRate) {
+        if (!GEAR_RATIO_CONFIRMED) { motor.setPower(0); return; }
         watchMagnet();
         if (zeroSuspect) { motor.setPower(0); return; }   // never drive on a position we know is wrong
         if (!homed) {
@@ -176,10 +215,12 @@ public class MotorTurretActuator implements TurretActuator {
             return;                           // never aim from an unknown zero
         }
 
-        double err = (angleRad - angle()) * ticksPerRad;
+        double err = shortestError(angleRad) * ticksPerRad;
         long now = System.nanoTime();
         double dErr = 0;
-        if (!Double.isNaN(lastErr) && now > lastNs) dErr = (err - lastErr) / ((now - lastNs) / 1e9);
+        // A jump of more than half a turn means the direction changed, not that the turret moved: skip kD once.
+        boolean jumped = Math.abs(err - lastErr) > Math.PI * ticksPerRad;
+        if (!Double.isNaN(lastErr) && !jumped && now > lastNs) dErr = (err - lastErr) / ((now - lastNs) / 1e9);
         lastErr = err; lastNs = now;
 
         // Counter-rotate against chassis turn. When tracking a turn, push through friction in the

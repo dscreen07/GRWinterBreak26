@@ -60,12 +60,6 @@ public class TurretMotorCalibration extends OpMode {
             if (gamepad1.right_trigger > 0.5) cmd /= 3;
         }
         int ticks = motor.getCurrentPosition() - zeroOffset;
-        double ticksPerRevNow = MotorTurretActuator.MOTOR_TICKS_PER_REV * MotorTurretActuator.GEAR_RATIO;
-        double degNow = ticks * 360.0 / ticksPerRevNow;
-        // Soft limits (only meaningful after pressing A with the launcher FORWARD): block motion past them.
-        boolean atMax = degNow >= Math.toDegrees(MotorTurretActuator.MAX_ANGLE);
-        boolean atMin = degNow <= Math.toDegrees(MotorTurretActuator.MIN_ANGLE);
-        if ((atMax && cmd > 0) || (atMin && cmd < 0)) cmd = 0;
         motor.setPower(cmd);
 
         boolean raw = home.getState();
@@ -78,7 +72,6 @@ public class TurretMotorCalibration extends OpMode {
         double ticksPerTurretRev = MotorTurretActuator.MOTOR_TICKS_PER_REV * MotorTurretActuator.GEAR_RATIO;
         telemetry.addData("motor power", powered ? String.format("ON  cmd %.2f", cmd) : "OFF (turn by hand)");
         telemetry.addData("encoder ticks (A = zero here)", ticks);
-        telemetry.addData("soft limit", atMax ? "AT MAX (CCW blocked)" : atMin ? "AT MIN (CW blocked)" : "ok");
         telemetry.addData("turret deg (from ticks)", "%.1f", ticks * 360.0 / ticksPerTurretRev);
         telemetry.addData("switch raw getState()", raw);
         telemetry.addData("magnet present (per HOME_ACTIVE_LOW)", MotorTurretActuator.HOME_ACTIVE_LOW ? !raw : raw);

@@ -275,7 +275,7 @@ public class AutoPath extends LinearOpMode {
             telemetry.addData("Shots fired", "%d of %d", scoring.getShotsFired(), PRELOADED);
             telemetry.addData("Transfer", scoring.getTransferState());
             telemetry.addData("Battery", "%.2f V", scoring.getBatteryVolts());
-            telemetry.addData("Turret homed / on target", "%s / %s", turretMotor.isHomed(), turretOnTarget());
+            telemetry.addData("Turret / on target", "%s / %s", turretMotor.status(), turretOnTarget());
             telemetry.update();
         }
 
@@ -284,8 +284,8 @@ public class AutoPath extends LinearOpMode {
 
     /** True when the turret knows where it is and points at the hive. */
     private boolean turretOnTarget() {
-        return turretMotor.isHomed() && !turretMotor.zeroSuspect && !turret.clamped
-                && Math.abs(Math.toDegrees(turret.targetAngle - turret.currentAngle())) < AIM_TOLERANCE_DEG;
+        return turretMotor.isHomed() && !turretMotor.zeroSuspect
+                && Math.abs(turret.aimErrorDeg()) < AIM_TOLERANCE_DEG;
     }
 
     // Drives in a straight line from start to path1. linear(start, path1) means

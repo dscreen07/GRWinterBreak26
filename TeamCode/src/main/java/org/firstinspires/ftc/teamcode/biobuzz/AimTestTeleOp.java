@@ -160,7 +160,6 @@ public class AimTestTeleOp extends OpMode {
         telemetry.addData("red up / blue up", "%s / %s", hives.upCell(Hive.RED), hives.upCell(Hive.BLUE));
         telemetry.addData("turret target / actual", "%.1f° / %.1f°",
                 Math.toDegrees(turret.targetAngle), Math.toDegrees(turret.currentAngle()));
-        telemetry.addData("turret clamped (turn chassis!)", turret.clamped);
         if (turretAct instanceof MotorTurretActuator) {
             MotorTurretActuator m = (MotorTurretActuator) turretAct;
             telemetry.addData("turret mode", Double.isNaN(testAngleDeg) ? "AIMING at HIVE" : String.format("TEST ANGLE %.0f deg (RB = back to aiming)", testAngleDeg));
@@ -168,7 +167,7 @@ public class AimTestTeleOp extends OpMode {
                     GAINS[gainSel], MotorTurretActuator.kS, MotorTurretActuator.kP, MotorTurretActuator.kD,
                     MotorTurretActuator.kV, MotorTurretActuator.MAX_POWER);
             telemetry.addData("HOME_ANGLE (deg)", "%.2f", Math.toDegrees(MotorTurretActuator.HOME_ANGLE));
-            telemetry.addData("turret homed / failed", "%s / %s", m.isHomed(), m.homingFailed);
+            telemetry.addData("turret status", m.status());
             telemetry.addData("re-zeros / last correction (deg)", "%d / %.1f", m.zeroCount, m.lastCorrectionDeg);
             telemetry.addData("POSITION LOST / mismatch (deg)", m.zeroSuspect
                     ? String.format("YES - turret stopped, restart to re-home  (%.1f)", m.lastFalseTriggerDeg) : "no");

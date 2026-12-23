@@ -207,8 +207,8 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
             Cell hiveTarget = hives.upCell(Alliance.current.hive());
             turret.aim(follower.pose(), follower.velocity().omega,
                     FieldConstants.openingX(hiveTarget), FieldConstants.openingY(hiveTarget));
-            boolean turretReady = turretMotor.isHomed() && !turretMotor.zeroSuspect && !turret.clamped
-                    && Math.abs(Math.toDegrees(turret.targetAngle - turret.currentAngle())) < AIM_TOLERANCE_DEG;
+            boolean turretReady = turretMotor.isHomed() && !turretMotor.zeroSuspect
+                    && Math.abs(turret.aimErrorDeg()) < AIM_TOLERANCE_DEG;
 
             // ---- e. Intake + transfer + flower ----
             boolean intaking = gamepad1.left_trigger > 0.5;
@@ -239,9 +239,7 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
             telemetry.addData("Shooter", "%s  %s  %.0f / %.0f tps",
                     shooterOn ? "ON" : "off", far ? "FAR" : "NEAR",
                     shooter.getVelocityTps(), shooter.controller.getTarget());
-            telemetry.addData("Turret", turretMotor.zeroSuspect ? "POSITION LOST: restart the OpMode"
-                    : !turretMotor.isHomed() ? (turretMotor.homingFailed ? "HOMING FAILED" : "homing...")
-                    : turret.clamped ? "out of range: turn the robot"
+            telemetry.addData("Turret", !turretMotor.isHomed() || turretMotor.zeroSuspect ? turretMotor.status()
                     : String.format("%.1f / %.1f deg", Math.toDegrees(turret.targetAngle),
                             Math.toDegrees(turret.currentAngle())));
             telemetry.addData("Ready to shoot", ready ? "YES" : "no");
