@@ -19,8 +19,8 @@ if the code and this file disagree, the code is right. Point out the difference.
    START. Homing and stowing happen after START.
 2. **One gamepad.** One student drives and scores. Everything in matches is on `gamepad1`.
    Tuning OpModes (`AimTestTeleOp`) also use `gamepad2`.
-3. **No mention of AI or Claude** anywhere in code, comments, file names, commit messages
-   or pull requests. Code must read as written by the team.
+3. **Everything reads as written by the team.** Never name or credit the software or assistants
+   used to write it: not in code, comments, file names, commit messages or pull requests.
 4. **Write for a high schooler.** Short comments that say *why*, not just *what*. Use "your",
    not "our". Say "scoring elements" (or "pollen or nectar"). Mark places to add code with `// >>>`.
 5. **No `sleep()` or waiting loops inside a main loop.** Every `update()` runs every loop.
@@ -184,9 +184,9 @@ Tested with a simulated turret only. **Not tested on the robot yet.**
 - Why `Tuning.tests()` passes `null` for Foresight.
 - Shooting on the move: `SotmAim` from the guide isn't in the repo yet.
 
-## Reference documents (Claude Docs, for people)
+## Reference documents
 
-- General Relativity: Turret Tuning & Shooting on the Move Guide:
-  https://claude.ai/artifact/RnWB9UgZ5dn1usgw5DCXWN
+- General Relativity: Turret Tuning & Shooting on the Move Guide
+  (ask Ms. Screen for the link).
   (Parts A–B assume a limited-range turret: see "How the turret code works" above)
 - Turret product page: https://bsrkrbotics.com/products/infinite-turret

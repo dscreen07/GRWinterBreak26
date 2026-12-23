@@ -5,4 +5,3 @@ build/
 # Settings for one computer only
 .idea/
 local.properties
-CLAUDE.md
