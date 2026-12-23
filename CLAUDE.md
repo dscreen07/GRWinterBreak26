@@ -4,7 +4,9 @@ This is the robot code for FTC team General Relativity. Scoring elements are **p
 **nectar**. The coach is Ms. Screen. A high school student reads, changes and presents this
 code, so it must stay easy for him to understand.
 
-Repo: `dscreen07/GeneralRelativity9371`, working branch `main-postqual`.
+Repo: `dscreen07/GRWinterBreak26`, branch `main`. This is **v2 of the Qual 1 robot**: the same
+mechanisms, plus the BSRKR Infinite Turret. The Qual 1 (v1) code lives in the old
+`dscreen07/GeneralRelativity9371` repo.
 
 Before changing anything, read the files involved. Don't assume this file is up to date:
 if the code and this file disagree, the code is right. Point out the difference.
@@ -33,11 +35,16 @@ if the code and this file disagree, the code is right. Point out the difference.
 
 ## Working style
 
-- Work on a branch. Small changes, one idea per commit.
+- Small changes, one idea per commit.
+- **Straight to `main`, after a successful build:** changes that only touch comments or
+  `CLAUDE.md`, or that add a safety limit.
+- **On its own branch until it's tested on the robot:** anything that changes how the robot
+  moves or aims.
 - Explain each change in plain words, so the student can explain it to judges.
 - Prefer changing an existing file over adding one. Don't leave unused files behind.
 - When unsure about hardware, wiring or a rule, ask instead of guessing.
-- Build: `./gradlew :TeamCode:assembleDebug` (check this is the right task for this repo).
+- Build, from the project folder (uses the Java that comes with Android Studio):
+  `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" sh ./gradlew :TeamCode:assembleDebug`
 - Pedro Pathing: `com.pedropathing:revhub:3.0.2`, `tuning:1.0.3`, Ivy `pedro:1.1.1`.
   Check the real API in those versions before using a method.
 
@@ -46,17 +53,17 @@ if the code and this file disagree, the code is right. Point out the difference.
 | File / folder | What it is |
 | --- | --- |
 | `GeneralRelativityTeleOp` | Competition TeleOp: Pedro driving, turret aiming, shooter, intake, transfer, flower arm |
-| `AutoPath` | Auto (Ivy commands): stow flower, home + aim turret, shoot preloads, drive path1 with intake on |
+| `AutoPath` | Auto (Ivy commands): stow flower, home + aim turret, shoot preloads, drive path1 with intake on (with a time limit) |
 | `Alliance` | RED/BLUE, picked with X during INIT. Static: carries from Auto to TeleOp. |
 | `PoseStorage` | Auto saves the pose every loop; TeleOp continues from it once, then clears it |
 | `auto/AutoScoring` | Non-blocking shooter/intake/transfer for Auto (shot counting, time limits) |
-| `biobuzz/` | Turret (`Turret`, `MotorTurretActuator`), Limelight (`VisionRelocalizer`), HIVE state (`HiveTracker`), field geometry (`FieldConstants`), tuning OpModes (`AimTestTeleOp`, `TurretMotorCalibration`) |
+| `biobuzz/` | Turret (`Turret`, `TurretActuator` = the interface both turret types use, `MotorTurretActuator`), Limelight (`VisionRelocalizer`), HIVE state (`HiveTracker`), field geometry (`FieldConstants`), tuning OpModes (`AimTestTeleOp`, `TurretMotorCalibration`) |
 | `biobuzz/ServoTurretActuator`, `TurretServoCalibration` | Old servo test turret. `AimTestTeleOp` still refers to it. |
 | `drive/TeleOpDrive` | Driving through Pedro (`follower.manual`), field/robot centric, slow mode |
 | `drive/DriveDebug`, `MotorPortTest` | Drive troubleshooting |
 | `flower/FlowerArm` | Two flower servos |
 | `shooter/` | Flywheel (`Shooter`, `FlywheelController`, `BatteryMonitor`, `ShooterConstants`), `Intake`, `Transfer`, tuning OpModes |
-| `pedro/` | Pedro `Constants` (tuned) and tuning procedures. `Tuning.tests()` passes `null` for Foresight: a recent change, reason unknown. Ask before touching. |
+| `pedro/` | Pedro `Constants` (tuned on v1) and tuning procedures. `OLD_Constants_Nov24.txt` is an unused backup. `Tuning.tests()` passes `null` for Foresight: a recent change, reason unknown. Ask before touching. |
 
 ## Hardware config names
 
@@ -75,7 +82,7 @@ if the code and this file disagree, the code is right. Point out the difference.
 | L3 | Flower arm down / up |
 | Left trigger (hold) | Intake in |
 | Right trigger (hold) | SHOOT: feeds only when the flywheel is READY **and** the turret is on target |
-| Right bumper (hold) | Transfer forward: waits for READY but not the turret (backup) |
+| Right bumper (hold) | Transfer forward. Shooter on: waits for READY, but not the turret (backup). Shooter off: runs right away (for clearing jams) |
 | Left bumper (hold) | Transfer reverse |
 | A | Shooter on / off |
 | D-pad up / down | FAR / NEAR target (both 1680 right now) |
@@ -91,16 +98,15 @@ Free: D-pad left, D-pad right, start. Keep the TeleOp's header comment up to dat
 - Max safe target = (11.5 × 0.85 − kS) / kV.
 - Motor: goBILDA 5000-0002-4008 (5800 RPM, 28 ticks/rev), one motor, direct drive.
 
-## Current robot vs. new robot
+## Values carried over from v1
 
-The code is tuned for the **Qual 1 robot**: limited-range turret, 1150 RPM motor through a
-38T → 119T pulley, magnet switch, cable limits (`MIN_ANGLE`, `MAX_ANGLE`, `HOMING_WINDOW_DEG`).
-Its turret, camera and Pedro values are dated 2026-12-03 in the comments.
+- The turret, camera and Pedro values in the code are from v1. They are **starting points only**:
+  re-measure or re-tune them on this robot.
+- The turret code is still written for the v1 turret: limited range, 1150 RPM motor through a
+  38T → 119T pulley, magnet switch, cable limits (`MIN_ANGLE`, `MAX_ANGLE`, `HOMING_WINDOW_DEG`).
+- Only the turret values marked in the code and the camera yaw and pitch are dated 2026-12-03.
 
-The **new robot** is being built. Do new-robot work on its own branch, and ask before
-deleting anything the current robot needs.
-
-### New turret: BSRKR Infinite Turret
+## Turret: BSRKR Infinite Turret
 
 - **Unlimited rotation.** No cable wrap, no hard stops. Wires pass through a 10-channel
   rotating connection.
@@ -118,8 +124,8 @@ deleting anything the current robot needs.
 - **Launcher on the turret:** the same one shooter motor, its encoder through channels 5–8.
 - **Transfer:** on the base, just below the turret plate. Scoring elements go up through the
   turret's center.
-- **Limelight:** stays on the chassis. `VisionRelocalizer` stays, but every camera number
-  must be re-measured on the new robot.
+- **Limelight:** on the chassis, but it may have moved since v1. Re-measure every camera number
+  in `VisionRelocalizer` (turret guide Part C) before trusting vision corrections.
 - Intake, transfer, flower arm and shooter carry over unchanged.
 
 ### Turret code changes for the Infinite Turret
@@ -128,9 +134,11 @@ deleting anything the current robot needs.
 - **Shortest way around:** wrap the aim error to −180°..+180° (from +170° to −170° is 20°).
 - **Homing:** after START only, turn slowly one way until the switch triggers. That takes at
   most one turret turn, so the time limit = one turn at `HOMING_POWER`, plus margin.
+  **The v1 homing has no time limit:** it stops after a set distance, so a stalled turret keeps
+  pushing. The new homing must have one (hard rule 7).
 - Keep: the zero carried from Auto into TeleOp (`forgetHome()` in Auto and test OpModes),
   re-zeroing at the switch, `zeroSuspect` / POSITION LOST, kS/kP/kD/kV control, deadband.
-- Re-measure everything on the new robot (`GEAR_RATIO`, `REVERSED`, `HOME_ANGLE`, gains,
+- Re-measure everything on this robot (`GEAR_RATIO`, `REVERSED`, `HOME_ANGLE`, gains,
   `TURRET_OFF_X/Y`) by following the turret guide.
 
 ## Field coordinates
@@ -139,14 +147,14 @@ deleting anything the current robot needs.
   far (scoring) side, inches. The Visualizer field is about **141 in**, so its center is
   **(70.5, 70.5)** (`FieldConstants.OFFSET_X/Y`). Real fields vary: final offsets come from
   Limelight "off by" readings on a real field.
-- `AutoPath` is drawn for one alliance only (`PATH_ALLIANCE = RED` is a guess: confirm).
-  It isn't mirrored for the other alliance.
+- `AutoPath` is drawn for RED (confirmed). It isn't mirrored for BLUE.
+- Auto starts at heading 180, facing the red side wall, so the robot faces the garden right after
+  launching. The robot itself doesn't face the hive; the turret aims at it.
 
 ## Open questions (ask before building on these)
 
-- Pulley tooth counts for the new turret.
+- Pulley tooth counts for the Infinite Turret.
 - Homing switch signal channel and polarity (test on the robot).
-- Which alliance `AutoPath` was drawn for.
 - `RED_FORWARD_DEG` / `BLUE_FORWARD_DEG` in the TeleOp aren't measured yet.
 - The HIVE's starting UP cells (`HiveTracker` TODO in Auto and TeleOp).
 - Why `Tuning.tests()` passes `null` for Foresight.
