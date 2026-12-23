@@ -1,9 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
-import static com.pedropathing.api.Paths.*;
 import com.pedropathing.api.Paths;
 
-import com.pedropathing.api.PoseFactory;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -19,8 +17,11 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.teamcode.auto.AutoField;
+import org.firstinspires.ftc.teamcode.auto.AutoField.Spot;
 import org.firstinspires.ftc.teamcode.auto.AutoScoring;
 import org.firstinspires.ftc.teamcode.auto.PathSafety;
+import org.firstinspires.ftc.teamcode.auto.PollenSensors;
 import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants;
 import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants.Cell;
 import org.firstinspires.ftc.teamcode.biobuzz.HiveTracker;
@@ -33,61 +34,35 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 /*
  * ============================== HOW THIS AUTO WORKS ==============================
  *
+ * ORDER (see autoRoutine()):
+ *   1. shoot the preloads from the starting spot
+ *   2. cycle: garden      (drive there, pick up pollen, drive back, shoot)
+ *   3. cycle: flower 1    (same, with the flower arm down)
+ *   4. cycle: flower 2
+ *   5. stop everything
+ * A cycle is skipped if its spot isn't confirmed, its path is unsafe, the turret isn't homed, or there
+ * isn't enough time left. Until the SHOOTING SPOT is confirmed there are no cycles: after the preloads,
+ * the robot drives to the garden with the intake on and stops there.
+ *
+ * WHERE TO CHANGE THINGS:
+ *   the order               autoRoutine(), just below the settings
+ *   spots and cycle times   auto/AutoField.java
+ *   the time budget         "TIME BUDGET" below
+ *   robot size, safe zones  auto/PathSafety.java
+ *   pollen sensors          auto/PollenSensors.java
+ *
  * BEFORE START (INIT): press X to switch alliance RED <-> BLUE. Nothing moves during INIT.
  *   Place the turret just before the homing switch (the INIT screen says which way it turns).
- *   It homes right after START.
- *   The screen also shows whether path1 is safe (auto/PathSafety.java). An UNSAFE path isn't driven.
+ *   The screen also shows which spots are ready, not confirmed, or UNSAFE.
  *
- * ORDER (all in autoRoutine()):
- *   1. spin up the flywheel, wait for the turret to aim at your alliance's hive,
- *      then shoot the preloaded scoring elements from the starting spot
- *      (if the turret couldn't home, skip the preloads: it could be pointing anywhere)
- *   2. turn and drive along path1 to the end point, with the intake ON to pick up pollen
- *   3. stop everything at the end of the path (or when PATH1_TIME_LIMIT_SEC runs out)
- * Change PRELOADED and RUN_INTAKE_FOR_PRELOADS just inside the class.
- *
- * Pedro Pathing drives the robot. AutoScoring (auto/AutoScoring.java) runs the
- * shooter, intake and transfer. They work at the same time: the loop at the
- * bottom calls scoring.update() and follower.update() over and over.
- *
- * The STEPS of Auto live in autoRoutine(), inside sequential(...). Steps run
- * one after another, top to bottom.
- *
- * AutoScoring methods you can use in the steps (none of them wait - they start
- * something and return right away):
- *
- *   scoring.spinUpFar()        start the flywheel at the FAR speed
- *   scoring.spinUpNear()       start the flywheel at the NEAR speed
- *   scoring.spinUp(1700)       start the flywheel at any speed (ticks/s)
- *   scoring.isShooterReady()   TRUE when the flywheel is at speed
- *   scoring.shoot(3)           fire 3 scoring elements (only when the wheel is READY)
- *   scoring.shoot(3, true)     same, and run the intake to push them up to the transfer
- *   scoring.shootUntilEmpty(4, true)  same, but stop when the pollen sensors say the robot is empty
- *                              (without sensors, it's the same as shoot(4, true))
- *   scoring.isDoneShooting()   TRUE when those shots are done (or the robot ran out)
- *   scoring.startIntake()      start the intake (runs until stopIntake(), or until the sensors say full)
- *   scoring.stopIntake()       stop the intake
- *   scoring.stopShooter()      stop the flywheel
- *
- * To use them inside sequential(...), wrap them in Ivy commands
- * (from the "Commands" import above):
- *   instant(() -> scoring.spinUpFar())          RUNS a line of code once, then moves on
- *   waitUntil(() -> scoring.isDoneShooting())   WAITS until something is true
- *   waitMs(500)                                 WAITS this many milliseconds
- *   follow(follower, path2())                   DRIVES a path, moves on when it's finished
- *   race(A, B)                                  RUNS A and B together, moves on when ONE finishes
+ * HOW THE STEPS WORK: each method that returns a Command is one step. sequential(A, B) runs A, then B.
+ *   instant(() -> ...)          RUNS a line of code once, then moves on
+ *   waitUntil(() -> ...)        WAITS until something is true
+ *   conditional(question, A, B) runs A if the answer is yes, B if it's no
+ *   race(A, B)                  runs both, moves on when ONE finishes
+ *   lazy(() -> ...)             makes the step at the last moment, so it can use where the robot is NOW
  * Ivy docs: https://pedropathing.com/docs/ivy/utilities-and-decorators
- *
- * TIPS:
- *   - Start the flywheel EARLY (before driving to the shooting spot). It takes
- *     a moment to spin up, so it's ready when the robot arrives.
- *   - Always wait for isShooterReady() before shoot(), and for isDoneShooting()
- *     before driving away.
- *   - To intake while driving: startIntake() right BEFORE follow(...), then
- *     stopIntake() after.
- *   - Don't start the flywheel or any motor before Start.
- *   - The turret aims at the hive on its own, every loop. Before any shoot(), wait
- *     for turretOnTarget() too, like step 1 does.
+ * Nothing here ever sleeps: the loop at the bottom runs the shooter, the driving and the turret together.
  *
  * WHAT CARRIES INTO TELEOP: the alliance, the robot's position, and the turret's zero.
  */
@@ -109,12 +84,20 @@ public class AutoPath extends LinearOpMode {
      */
     public static double PRELOAD_TIME_LIMIT_SEC = 14.0;   // was 12.0 until 2026-12-23: homing can now use more of it
 
-    // ======================= DRIVE SETTINGS =======================
+    // ======================= CYCLE SETTINGS =======================
     /**
-     * Safety limit: if path1 takes longer than this many seconds (for example, the robot is
-     * blocked), stop the robot and go to the next step. Keep it longer than a normal drive.
+     * Safety limit: if one drive takes longer than this many seconds (for example, the robot is blocked),
+     * stop and go to the next step. Keep it longer than a normal drive. (Was PATH1_TIME_LIMIT_SEC.)
      */
-    public static double PATH1_TIME_LIMIT_SEC = 8.0;
+    public static double DRIVE_TIME_LIMIT_SEC = 8.0;
+    /** The robot has arrived when it's this close to a spot. If it isn't, it doesn't pick up or shoot there. */
+    public static double ARRIVED_IN = 4.0;
+    public static double ARRIVED_DEG = 15.0;
+    /** Time for the flower arm to go up before driving away. >>> Placeholder: measure on v2. */
+    public static double ARM_UP_SEC = 0.5;
+    /** After a pickup: longest wait for the turret to aim, and longest time for aiming + shooting together. */
+    public static double CYCLE_AIM_LIMIT_SEC = 1.5;
+    public static double CYCLE_SHOOT_LIMIT_SEC = 6.0;
 
     // ======================= TURRET SETTINGS =======================
     /** The turret must point this close (degrees) to the hive before shooting. */
@@ -127,9 +110,8 @@ public class AutoPath extends LinearOpMode {
     public static double TURRET_WAIT_LIMIT_SEC = MotorTurretActuator.HOMING_TIME_LIMIT_SEC + 1.5;
 
     /**
-     * The paths below are drawn for ONE alliance. They are NOT mirrored for the other.
-     * >>> Set this to the alliance the start pose and path1 were made for. INIT shows a
-     *     warning if you pick the other alliance.
+     * The spots in AutoField are for ONE alliance. They are NOT converted for the other yet.
+     * INIT shows a warning if you pick the other alliance.
      */
     public static Alliance PATH_ALLIANCE = Alliance.RED;
 
@@ -141,92 +123,229 @@ public class AutoPath extends LinearOpMode {
     private HiveTracker hives;
     private VisionRelocalizer vision;
 
-    private final PoseFactory poseFactory = PoseFactory.degrees();
+    private final ElapsedTime autoTimer = new ElapsedTime();    // since START
+    private final ElapsedTime stepTimer = new ElapsedTime();    // since the current step began
+    private final ElapsedTime cycleTimer = new ElapsedTime();   // since the current cycle began
 
-    // Poses: x, y (inches), heading (degrees).
-    private final Pose start = poseFactory.of(55.3601, 6.5306, 180);   // starting spot
-    // Heading 180 faces the red side wall, so the robot faces the garden right after launching.
-    // The robot doesn't face the hive: the turret aims at it.
-    // >>> END POINT. The last number is the heading the robot finishes at.
-    //     path1() turns the robot gradually from the start heading (180) to
-    //     this heading while it drives, so the intake can face the pollen.
-    //     Example: 0 = turn all the way around. Right now it's 180 = no turn.
-    private final Pose path1 = poseFactory.of(8.212, 6.0208, 180);
+    // For the Driver Hub
+    private String step = "";
+    private String cycleTimes = "";
+    private String notes = "";   // what was skipped, and why
 
-    // Timer for the preload safety limit.
-    private final ElapsedTime preloadTimer = new ElapsedTime();
-    private boolean preloadsSkipped = false;   // for telemetry
-    private String path1Problem = null;        // null = path1 is safe to drive
-
-    // Autonomous routine. Steps run one after another, top to bottom.
+    // =====================================================================
+    //  THE ORDER. Steps run one after another, top to bottom.
+    // =====================================================================
     public Command autoRoutine() {
         return sequential(
-                // ---- 1. Shoot the preloads from the starting spot (the turret aims at the hive) ----
-                // The flywheel can't spin before Start, so the first shot waits for spin-up.
-                // shoot() only feeds when the wheel is READY, so every shot leaves at the same speed.
-                // >>> Use spinUpNear() instead if the starting spot is a NEAR shot.
-                instant(() -> {
-                    scoring.spinUpFar();
-                    preloadTimer.reset();
-                }),
-                // The turret homes, then aims at the hive. Wait for it (with a time limit).
-                waitUntil(() -> turretOnTarget() || preloadTimer.seconds() > TURRET_WAIT_LIMIT_SEC),
-                // conditional(question, A, B) runs A if the answer is yes, B if it's no.
-                conditional(() -> turretKnowsAngle(),
+                shootPreloads(),
+                conditional(() -> AutoField.SHOOTING_SPOT.confirmed,
                         sequential(
-                                instant(() -> scoring.shootUntilEmpty(PRELOADED, RUN_INTAKE_FOR_PRELOADS)),
-                                // Wait until all preloads are fired (or the robot is empty),
-                                // but never longer than PRELOAD_TIME_LIMIT_SEC.
-                                waitUntil(() -> scoring.isDoneShooting()
-                                        || preloadTimer.seconds() > PRELOAD_TIME_LIMIT_SEC)),
-                        // Not homed: the turret could be pointing anywhere, so don't shoot.
-                        instant(() -> preloadsSkipped = true)),
-                instant(() -> scoring.stopShooter()),
-                // >>> If Auto shoots again later, delete the stopShooter() step above
-                //     so the flywheel doesn't have to spin up again.
-
-                // ---- 2. Turn and drive to the end point, intake ON the whole way ----
-                // The intake starts first, then follow() drives path1. follow() moves on
-                // to the next step when the robot finishes the path.
-                // race() runs the drive and a timer together, and moves on when ONE finishes.
-                // If the timer wins, follower.stop() is needed: without it, Pedro would keep driving.
-                // If the path check found a problem, the robot stays where it is.
-                conditional(() -> path1Problem == null,
+                                // >>> Change the order, or add a cycle, here.
+                                cycle(AutoField.GARDEN),
+                                cycle(AutoField.FLOWER_1),
+                                cycle(AutoField.FLOWER_2)),
+                        // No shooting spot yet: just drive to the garden with the intake on.
                         sequential(
                                 instant(() -> scoring.startIntake()),
-                                race(
-                                        follow(follower, path1()),
-                                        sequential(
-                                                waitMs(PATH1_TIME_LIMIT_SEC * 1000),
-                                                instant(() -> follower.stop())))),
-                        instant(() -> { })),
+                                driveTo(AutoField.GARDEN))),
+                instant(() -> {
+                    scoring.stopAll();
+                    step = "Done";
+                }));
+    }
 
-                // ---- 3. End of the path: stop the intake, transfer and shooter ----
-                instant(() -> scoring.stopAll())
+    // =====================================================================
+    //  TIME BUDGET. The only place that decides if there's enough time.
+    // =====================================================================
+    /** How long Auto lasts. */
+    public static double AUTO_SEC = 30.0;
+    /** Time saved for parking at the end. >>> Placeholder: measure on v2. */
+    public static double PARK_SEC = 5.0;
+    /** Extra time, in case something is slower than usual. */
+    public static double MARGIN_SEC = 2.0;
 
-                // >>> TO ADD MORE STEPS: put a comma after the step above, then add them here.
-                // Example: intake on the way to a spike mark, come back, shoot 3.
-                //
-                //   instant(() -> scoring.startIntake()),         // intake ON
-                //   follow(follower, path2()),                    // drive while intaking
-                //   instant(() -> scoring.stopIntake()),          // intake OFF
-                //   instant(() -> scoring.spinUpFar()),           // flywheel starts while driving back
-                //   follow(follower, path3()),                    // back to the shooting spot
-                //   waitUntil(() -> scoring.isShooterReady()),    // wait for the flywheel
-                //   instant(() -> scoring.shoot(3)),              // fire 3
-                //   waitUntil(() -> scoring.isDoneShooting()),    // wait until they're out
-                //   instant(() -> scoring.stopShooter())
-                //
-                // Flower arm in a step: instant(() -> flower.deploy())  (down)
-                //                       instant(() -> flower.stow())    (up)
-        );
+    /**
+     * Before each cycle: is there time to do ALL of it, and still park?
+     * Example: 18 s left, and the cycle takes 10 s. 10 + 5 (park) + 2 (margin) = 17, so go.
+     * With 16 s left, skip it: a half-finished cycle scores nothing and could cost you the park.
+     */
+    private boolean enoughTimeFor(Spot spot) {
+        return timeLeft() > spot.cycleSec + PARK_SEC + MARGIN_SEC;
+    }
+
+    /** During a cycle: if it runs late, every wait ends now, so there's still time to park. */
+    private boolean outOfTime() { return timeLeft() < PARK_SEC + MARGIN_SEC; }
+
+    private double timeLeft() { return AUTO_SEC - autoTimer.seconds(); }
+
+    // =====================================================================
+    //  THE STEPS
+    // =====================================================================
+
+    /** Shoot what's loaded, from the starting spot. The first wait is longer: the turret has to home. */
+    private Command shootPreloads() {
+        return shootUntilEmpty(PRELOADED, RUN_INTAKE_FOR_PRELOADS, TURRET_WAIT_LIMIT_SEC, PRELOAD_TIME_LIMIT_SEC);
+    }
+
+    /** One whole cycle: pick up at a spot, drive back, shoot. Skipped if it can't be done safely and in time. */
+    private Command cycle(Spot spot) {
+        return conditional(() -> canRun(spot),
+                sequential(
+                        instant(() -> cycleTimer.reset()),
+                        pickupAt(spot),
+                        // If the sensors see nothing to shoot, don't waste time driving back.
+                        conditional(() -> scoring.mayHavePollen(),
+                                sequential(
+                                        instant(() -> scoring.spinUpFar()),   // early, so it's ready on arrival
+                                        driveTo(AutoField.SHOOTING_SPOT),
+                                        conditional(() -> isAt(AutoField.SHOOTING_SPOT),
+                                                shootUntilEmpty(PollenSensors.CAPACITY, true,
+                                                        CYCLE_AIM_LIMIT_SEC, CYCLE_SHOOT_LIMIT_SEC),
+                                                instant(() -> scoring.stopShooter()))),
+                                note(spot.name + ": nothing picked up")),
+                        instant(() -> cycleTimes += String.format("%s %.1f s   ", spot.name, cycleTimer.seconds()))),
+                // Not run: canRun() already noted why.
+                nothing());
+    }
+
+    /** Drive to a spot with the intake on. Leave when the robot is full, or after the spot's pickupSec. */
+    private Command pickupAt(Spot spot) {
+        return sequential(
+                instant(() -> scoring.startIntake()),
+                driveTo(spot),
+                conditional(() -> isAt(spot) && !scoring.isFull(),
+                        sequential(
+                                instant(() -> {
+                                    step = "Picking up at " + spot.name;
+                                    if (spot.armDown) flower.deploy();
+                                    stepTimer.reset();
+                                }),
+                                waitUntil(() -> scoring.isFull() || stepTimer.seconds() > spot.pickupSec || outOfTime()),
+                                raiseArm()),
+                        nothing()),
+                instant(() -> scoring.stopIntake()));
+    }
+
+    /** Flower arm up, and wait for it, so the robot never drives with the arm down. */
+    private Command raiseArm() {
+        return conditional(() -> flower.isDeployed(),
+                sequential(
+                        instant(() -> {
+                            flower.stow();
+                            stepTimer.reset();
+                        }),
+                        waitUntil(() -> stepTimer.seconds() > ARM_UP_SEC)),
+                nothing());
+    }
+
+    /**
+     * Aim, then shoot until the robot is empty (AutoScoring.shootUntilEmpty() decides when that is).
+     * aimLimitSec: longest wait for the turret. totalLimitSec: longest time for this whole step.
+     */
+    private Command shootUntilEmpty(int count, boolean runIntake, double aimLimitSec, double totalLimitSec) {
+        return sequential(
+                instant(() -> {
+                    step = "Aiming";
+                    scoring.spinUpFar();
+                    stepTimer.reset();
+                }),
+                waitUntil(() -> turretOnTarget() || stepTimer.seconds() > aimLimitSec || outOfTime()),
+                conditional(() -> turretKnowsAngle(),
+                        sequential(
+                                instant(() -> {
+                                    step = "Shooting";
+                                    scoring.shootUntilEmpty(count, runIntake);
+                                }),
+                                waitUntil(() -> scoring.isDoneShooting()
+                                        || stepTimer.seconds() > totalLimitSec || outOfTime())),
+                        // Not homed: the turret could be pointing anywhere, so don't shoot.
+                        note("shooting skipped: the turret isn't homed")),
+                instant(() -> scoring.stopShooter()));
+    }
+
+    /**
+     * Drive in a straight line from where the robot is NOW, turning evenly on the way.
+     * The path is checked first. If it's unsafe, the robot stays where it is.
+     */
+    private Command driveTo(Spot spot) {
+        return lazy(() -> {
+            Path path = lineTo(follower.pose(), spot);
+            String problem = PathSafety.check("to " + spot.name, path, PATH_ALLIANCE, false);
+            if (problem != null) return note("NOT DRIVING, UNSAFE: " + problem);
+
+            step = "Driving to " + spot.name;
+            stepTimer.reset();
+            // race() ends when the drive finishes or time runs out. If time runs out, follower.stop() is
+            // needed: without it, Pedro would keep driving.
+            return race(
+                    follow(follower, path),
+                    sequential(
+                            waitUntil(() -> stepTimer.seconds() > DRIVE_TIME_LIMIT_SEC || outOfTime()),
+                            instant(() -> follower.stop())));
+        });
+    }
+
+    private Command nothing() { return instant(() -> { }); }
+
+    private Command note(String message) { return instant(() -> notes += message + "\n"); }
+
+    // =====================================================================
+    //  THE CHECKS
+    // =====================================================================
+
+    /** Should this cycle run? If not, note the reason for the Driver Hub. */
+    private boolean canRun(Spot spot) {
+        String reason = null;
+        if (!spot.confirmed) reason = "not confirmed";
+        else if (problemWith(spot) != null) reason = "UNSAFE";
+        else if (!turretKnowsAngle()) reason = "the turret isn't homed";
+        else if (!enoughTimeFor(spot)) reason = String.format("only %.1f s left", timeLeft());
+        if (reason != null) notes += spot.name + " skipped: " + reason + "\n";
+        return reason == null;
+    }
+
+    /** Checks every drive a spot needs, both ways. Returns null if they're all safe. Only math: nothing moves. */
+    private String problemWith(Spot spot) {
+        String problem = PathSafety.check("start to " + spot.name, lineTo(AutoField.START, spot), PATH_ALLIANCE, false);
+        if (problem == null && spot.armDown) {
+            problem = PathSafety.problemAt(spot.pose, PATH_ALLIANCE, true, PathSafety.PATH_MARGIN_IN);
+            if (problem != null) problem = spot.name + " with the arm down, " + problem;
+        }
+        if (problem == null && AutoField.SHOOTING_SPOT.confirmed) {
+            Spot shooting = AutoField.SHOOTING_SPOT;
+            problem = PathSafety.check(spot.name + " to " + shooting.name, lineTo(spot.pose, shooting), PATH_ALLIANCE, false);
+            if (problem == null) {
+                problem = PathSafety.check(shooting.name + " to " + spot.name, lineTo(shooting.pose, spot), PATH_ALLIANCE, false);
+            }
+        }
+        return problem;
+    }
+
+    private static Path lineTo(Pose from, Spot spot) {
+        return Paths.line(from, spot.pose).linear(from, spot.pose);
+    }
+
+    private boolean isAt(Spot spot) {
+        Pose p = follower.pose();
+        double turn = Math.toDegrees(Math.IEEEremainder(p.heading() - spot.pose.heading(), 2 * Math.PI));
+        return p.distance(spot.pose) < ARRIVED_IN && Math.abs(turn) < ARRIVED_DEG;
+    }
+
+    /** True when the turret knows its angle and points at the hive. */
+    private boolean turretOnTarget() {
+        return turretKnowsAngle() && Math.abs(turret.aimErrorDeg()) < AIM_TOLERANCE_DEG;
+    }
+
+    /** True when the turret is homed and hasn't lost its position since. */
+    private boolean turretKnowsAngle() {
+        return turretMotor.isHomed() && !turretMotor.zeroSuspect;
     }
 
     @Override
     public void runOpMode() {
         Scheduler.reset();
         follower = Constants.create(hardwareMap);
-        follower.setPose(start);   // no follower.update() here: nothing may move during INIT
+        follower.setPose(AutoField.START);   // no follower.update() here: nothing may move during INIT
 
         // Shooter, intake and transfer. Created here, but nothing moves until Start.
         scoring = new AutoScoring(hardwareMap);
@@ -243,11 +362,11 @@ public class AutoPath extends LinearOpMode {
         hives = new HiveTracker(Cell.RED_FAR, Cell.BLUE_FAR);
         vision = new VisionRelocalizer(hardwareMap.get(Limelight3A.class, "limelight"), hives);
         vision.start(0);
+        // The camera isn't measured on v2 yet, so don't let it move the robot's position.
+        // It still reads the hive tags, so the turret knows which CELL is up.
+        vision.applyCorrections = false;
 
-        // Would any part of the robot touch the hive zone or cross the midline? Only math: nothing moves.
-        path1Problem = PathSafety.check("path1", path1(), PATH_ALLIANCE, false);
-        // Going past a wall is only a warning: the path is still driven.
-        String wallWarning = PathSafety.wallWarning("path1", path1(), false);
+        String spotReport = checkSpots();   // only math: nothing moves
 
         // ---- Waiting for Start: pick the alliance with X (only buttons are read here) ----
         boolean lastXInit = false;
@@ -262,8 +381,7 @@ public class AutoPath extends LinearOpMode {
             }
             telemetry.addLine(MotorTurretActuator.placementTip());
             telemetry.addData("Pollen sensors", scoring.getSensorStatus());
-            telemetry.addData("Path check", path1Problem == null ? "path1 is safe" : "UNSAFE: " + path1Problem);
-            if (wallWarning != null) telemetry.addLine("WALL WARNING: " + wallWarning);
+            telemetry.addLine(spotReport);
             telemetry.update();
         }
         if (isStopRequested()) return;
@@ -273,13 +391,14 @@ public class AutoPath extends LinearOpMode {
         flower.update();
 
         scoring.checkPreloads(PRELOADED);   // can the pollen sensors see the preloads? If not, use timing
+        autoTimer.reset();
         schedule(autoRoutine());
 
         while (opModeIsActive()) {
             // Scoring FIRST: it refreshes the sensor readings for this loop.
             scoring.update();
             follower.update();
-            vision.update(follower, System.currentTimeMillis());   // Limelight corrections + HIVE state
+            vision.update(follower, System.currentTimeMillis());   // only reads which CELL is up (no position corrections)
             Scheduler.execute();
             flower.update();   // keeps the flower arm where the routine wants it
 
@@ -290,8 +409,9 @@ public class AutoPath extends LinearOpMode {
 
             PoseStorage.pose = follower.pose();   // TeleOp continues from here
 
-            telemetry.addData("Step", !scoring.isDoneShooting() ? "Shooting preloads"
-                    : (follower.currentPath() != null ? "Driving + intaking" : "Done"));
+            telemetry.addData("Step", "%s   (%.1f s left)", step, Math.max(0, timeLeft()));
+            if (!cycleTimes.isEmpty()) telemetry.addData("Cycle times", cycleTimes);
+            if (!notes.isEmpty()) telemetry.addLine(notes);
             telemetry.addData("x", follower.pose().x());
             telemetry.addData("y", follower.pose().y());
             telemetry.addData("heading", follower.pose().heading());
@@ -303,9 +423,7 @@ public class AutoPath extends LinearOpMode {
 
             telemetry.addData("Shooter", "%.0f / %.0f tps  %s", scoring.getShooterVelocity(),
                     scoring.getShooterTarget(), scoring.isShooterReady() ? "READY" : "");
-            if (preloadsSkipped) telemetry.addLine("PRELOADS SKIPPED: the turret isn't homed");
-            if (path1Problem != null) telemetry.addLine("NOT DRIVING, UNSAFE: " + path1Problem);
-            telemetry.addData("Shots fired", "%d of %d", scoring.getShotsFired(), PRELOADED);
+            telemetry.addData("Shots fired", scoring.getShotsFired());
             telemetry.addData("Pollen sensors", scoring.getSensorStatus());
             telemetry.addData("Transfer", scoring.getTransferState());
             telemetry.addData("Battery", "%.2f V", scoring.getBatteryVolts());
@@ -316,28 +434,20 @@ public class AutoPath extends LinearOpMode {
         scoring.stopAll();
     }
 
-    /** True when the turret knows its angle and points at the hive. */
-    private boolean turretOnTarget() {
-        return turretKnowsAngle() && Math.abs(turret.aimErrorDeg()) < AIM_TOLERANCE_DEG;
+    /** For INIT: is each spot ready, not confirmed, or unsafe? Also warns about paths that go past a wall. */
+    private String checkSpots() {
+        StringBuilder report = new StringBuilder("SPOTS\n");
+        for (Spot spot : new Spot[]{AutoField.GARDEN, AutoField.FLOWER_1, AutoField.FLOWER_2}) {
+            String problem = problemWith(spot);
+            report.append("  ").append(spot.name).append(": ")
+                    .append(!spot.confirmed ? "not confirmed" : problem == null ? "ready" : "UNSAFE: " + problem)
+                    .append("\n");
+            String wall = PathSafety.wallWarning("start to " + spot.name, lineTo(AutoField.START, spot), spot.armDown);
+            if (spot.confirmed && wall != null) report.append("  WALL WARNING: ").append(wall).append("\n");
+        }
+        if (!AutoField.SHOOTING_SPOT.confirmed) {
+            report.append("  shooting spot: not confirmed, so NO CYCLES (preloads, then drive to the garden)\n");
+        }
+        return report.toString();
     }
-
-    /** True when the turret is homed and hasn't lost its position since. */
-    private boolean turretKnowsAngle() {
-        return turretMotor.isHomed() && !turretMotor.zeroSuspect;
-    }
-
-    // Drives in a straight line from start to path1. linear(start, path1) means
-    // the heading changes evenly from start's heading to path1's heading
-    // over the whole path (the robot turns while it drives).
-    public Path path1() {
-        return Paths.line(start, path1).linear(start, path1);
-    }
-
-    // >>> ADD MORE PATHS HERE, the same way as path1(). Example:
-    //
-    // private final Pose pickup = poseFactory.of(20, 30, 90);
-    //
-    // public Path path2() {
-    //     return Paths.line(path1, pickup).linear(path1, pickup);
-    // }
 }

@@ -157,6 +157,12 @@ public class AutoScoring {
         sensors.update();
     }
 
+    /** True when the sensors say the robot is full. Always false if they aren't working. */
+    public boolean isFull() { return sensors.working() && sensors.isFull(); }
+
+    /** False only when the sensors are sure there's nothing to shoot. */
+    public boolean mayHavePollen() { return !sensors.working() || sensors.hasPollen(); }
+
     /** Call once at START: if a sensor can't see the preloads, Auto uses timing instead. */
     public void checkPreloads(int preloaded) { sensors.checkPreloads(preloaded); }
 
