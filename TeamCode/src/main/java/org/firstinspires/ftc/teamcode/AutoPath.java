@@ -125,7 +125,9 @@ public class AutoPath extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
     // Poses: x, y (inches), heading (degrees).
-    private final Pose start = poseFactory.of(55.3601, 6.5306, 180);   // starting spot, facing the hive
+    private final Pose start = poseFactory.of(55.3601, 6.5306, 180);   // starting spot
+    // Heading 180 faces the red side wall, so the robot faces the garden right after launching.
+    // The robot doesn't face the hive: the turret aims at it.
     // >>> END POINT. The last number is the heading the robot finishes at.
     //     path1() turns the robot gradually from the start heading (180) to
     //     this heading while it drives, so the intake can face the pollen.
@@ -138,7 +140,7 @@ public class AutoPath extends LinearOpMode {
     // Autonomous routine. Steps run one after another, top to bottom.
     public Command autoRoutine() {
         return sequential(
-                // ---- 1. Shoot the preloads from the starting spot (robot faces the hive) ----
+                // ---- 1. Shoot the preloads from the starting spot (the turret aims at the hive) ----
                 // The flywheel can't spin before Start, so the first shot waits for spin-up.
                 // shoot() only feeds when the wheel is READY, so every shot leaves at the same speed.
                 // >>> Use spinUpNear() instead if the starting spot is a NEAR shot.
@@ -235,7 +237,7 @@ public class AutoPath extends LinearOpMode {
             Scheduler.execute();
             flower.update();   // keeps the flower arm where the routine wants it
 
-            // Turret: aim at our alliance's UP cell every loop (it homes first)
+            // Turret: aim at your alliance's UP cell every loop (it homes first)
             Cell targetCell = hives.upCell(Alliance.current.hive());
             turret.aim(follower.pose(), follower.velocity().omega,
                     FieldConstants.openingX(targetCell), FieldConstants.openingY(targetCell));

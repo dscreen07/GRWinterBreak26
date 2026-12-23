@@ -6,11 +6,11 @@ import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 /**
- * COMP BOT: goBILDA 1150 rpm Yellow Jacket turret (38T motor pulley -> 119T turret pulley) with our own
+ * COMP BOT: goBILDA 1150 rpm Yellow Jacket turret (38T motor pulley -> 119T turret pulley) with your own
  * P + feedforward loop, zeroed by a MAGNETIC LIMIT SWITCH.
  *
  * Zeroing:
- *  - A magnet on the 75T pulley (turns with the launcher) passes a switch fixed to the frame.
+ *  - A magnet on the 119T turret pulley (turns with the launcher) passes a switch fixed to the frame.
  *  - HOMING: after START, the turret sweeps slowly around where it was placed until it finds the magnet.
  *    It does not aim until homing is done.
  *  - RE-ZEROING: every slow pass over the magnet re-measures zero at the CENTER of the trigger zone,

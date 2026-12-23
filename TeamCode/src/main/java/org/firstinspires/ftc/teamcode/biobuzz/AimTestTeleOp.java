@@ -32,7 +32,7 @@ public class AimTestTeleOp extends OpMode {
     public static boolean HEADING_FROM_TAGS = true;   // start heading from the HIVE tags (CAM_YAW_DEG calibrated)
     private double tagHeading = Double.NaN;
     private double hSumCos = 0, hSumSin = 0; private int hCount = 0;   // average over init frames
-    /** true = test bot (Axon servo), false = comp bot (435 rpm motor). */
+    /** true = test bot (Axon servo), false = comp bot (1150 rpm motor). */
     public static boolean TEST_BOT_SERVO = false;
     /** true = show every drive step (stick -> Pedro) on telemetry. Turn on when debugging driving. */
     public static boolean SHOW_DRIVE_DEBUG = false;
@@ -117,9 +117,9 @@ public class AimTestTeleOp extends OpMode {
         lastLoopNs = ns;
 
         // Driving: sticks -> Pedro. Gamepad 1: Y = field/robot centric, BACK = reset field forward,
-        // left bumper = slow. Wrong direction? Run the "Drive Debug" OpMode.
+        // R3 = slow mode. Wrong direction? Run the "Drive Debug" OpMode.
         drive.update(gamepad1);
-        // Manual HIVE override for our alliance: X = audience CELL up, B = far CELL up
+        // Manual HIVE override for your alliance: X = audience CELL up, B = far CELL up
         if (gamepad1.x) hives.setUp(Alliance.current == Alliance.RED ? Cell.RED_AUD : Cell.BLUE_AUD, now);
         if (gamepad1.b) hives.setUp(Alliance.current == Alliance.RED ? Cell.RED_FAR : Cell.BLUE_FAR, now);
 

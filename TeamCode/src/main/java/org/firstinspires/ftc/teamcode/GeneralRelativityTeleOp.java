@@ -203,7 +203,7 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
                 wasFieldCentric = drive.isFieldCentric();
             }
 
-            // ---- d. Turret: aim at our alliance's UP cell every loop ----
+            // ---- d. Turret: aim at your alliance's UP cell every loop ----
             Cell hiveTarget = hives.upCell(Alliance.current.hive());
             turret.aim(follower.pose(), follower.velocity().omega,
                     FieldConstants.openingX(hiveTarget), FieldConstants.openingY(hiveTarget));
