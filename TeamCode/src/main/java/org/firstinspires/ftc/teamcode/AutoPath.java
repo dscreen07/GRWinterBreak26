@@ -81,7 +81,8 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  * Ivy docs: https://pedropathing.com/docs/ivy/utilities-and-decorators
  * Nothing here ever sleeps: the loop at the bottom runs the shooter, the driving and the turret together.
  *
- * WHAT CARRIES INTO TELEOP: the alliance, the robot's position, and the turret's zero.
+ * WHAT CARRIES INTO TELEOP: the alliance, the robot's position, the turret's zero, which cells are up, and the
+ * estimated weight in your cell.
  */
 @Autonomous(name = "AutoPath", group = "Autonomous")
 public class AutoPath extends LinearOpMode {
@@ -681,7 +682,11 @@ public class AutoPath extends LinearOpMode {
             turret.aim(follower.pose(), follower.velocity().omega,
                     FieldConstants.openingX(targetCell), FieldConstants.openingY(targetCell));
 
-            PoseStorage.pose = follower.pose();   // TeleOp continues from here
+            // TeleOp continues from here
+            PoseStorage.pose = follower.pose();
+            PoseStorage.redUp = hives.upCell(Hive.RED);
+            PoseStorage.blueUp = hives.upCell(Hive.BLUE);
+            PoseStorage.cellGrams = tipGuard.getGrams();
 
             telemetry.addData("Step", "%s   (%.1f s left)", step, Math.max(0, timeLeft()));
             if (!cycleTimes.isEmpty()) telemetry.addData("Cycle times", cycleTimes);

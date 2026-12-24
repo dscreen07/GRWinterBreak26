@@ -71,7 +71,8 @@ import org.firstinspires.ftc.teamcode.shooter.Transfer;
  *              blinking = 4 pollen held: stop collecting. You can shoot any time, with 1 to 4.
  *
  * ============================== WHERE THE ROBOT STARTS ==============================
- *   After Auto: TeleOp continues from where Auto ended (position, alliance, turret zero).
+ *   After Auto: TeleOp continues from where Auto ended (position, alliance, turret zero, which
+ *   cells are up).
  *   Practice without Auto: start at START_X / START_Y in AimTestTeleOp, facing heading 90.
  *   The heading is read from the HIVE tags during INIT (the robot must see a tag).
  *
@@ -138,9 +139,10 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
         Turret turret = new Turret(turretMotor);
 
         // HIVE state + Limelight. Starting the camera doesn't move anything.
-        // The cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side,
+        // After Auto: the hive may have tipped, so continue with the cells Auto saw. Without Auto (practice): the cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side,
         // blue's on the far side. (Red was RED_FAR until 2026-12-23.)
-        HiveTracker hives = new HiveTracker(Cell.RED_AUD, Cell.BLUE_FAR);
+        HiveTracker hives = fromAuto ? new HiveTracker(PoseStorage.redUp, PoseStorage.blueUp)
+                : new HiveTracker(Cell.RED_AUD, Cell.BLUE_FAR);
         VisionRelocalizer vision = new VisionRelocalizer(hardwareMap.get(Limelight3A.class, "limelight"), hives);
         vision.start(0);
 

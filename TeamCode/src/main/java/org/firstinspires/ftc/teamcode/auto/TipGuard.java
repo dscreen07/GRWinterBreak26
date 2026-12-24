@@ -80,6 +80,9 @@ public class TipGuard {
     /** The robot is at the shooting spot for the cell that's UP now. */
     public void movedSides() { mustMove = false; }
 
+    /** The estimated weight in the cell that's UP. */
+    public double getGrams() { return grams; }
+
     /** True after a tip, until the robot is on the new side. */
     public boolean mustMove() { return mustMove; }
 
