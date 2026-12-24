@@ -13,6 +13,7 @@ public class HiveTracker {
     private final Cell[] upCell = new Cell[2];          // indexed by Hive.ordinal()
     private final int[] disagreeCount = new int[2];
     private final long[] lastFlipMs = new long[2];
+    private final long[] lastAgreeMs = new long[2];     // when the camera last saw the state we think it's in
 
     public static final int FRAMES_TO_FLIP = 3;          // TODO tune [DONE 11-18-2026]
     public static final long SETTLE_MS = 600;            // ignore tags this long after a flip (HIVE swinging) TODO tune [DONE 11-18-2026]
@@ -42,13 +43,17 @@ public class HiveTracker {
     public void observe(Cell c, boolean looksUp, long nowMs) {
         int h = FieldConstants.hiveOf(c).ordinal();
         boolean consistent = (upCell[h] == c) == looksUp;
-        if (consistent) { disagreeCount[h] = 0; return; }
+        if (consistent) { disagreeCount[h] = 0; lastAgreeMs[h] = nowMs; return; }
+        lastAgreeMs[h] = 0;   // the hive may have just tipped: older readings don't count any more
         if (++disagreeCount[h] >= FRAMES_TO_FLIP) {
             upCell[h] = looksUp ? c : partner(c);
             disagreeCount[h] = 0;
             lastFlipMs[h] = nowMs;
         }
     }
+
+    /** How long ago (ms) the camera last confirmed which CELL is up. Huge if it hasn't, or if it just disagreed. */
+    public long confirmedAgoMs(Hive h, long nowMs) { return nowMs - lastAgreeMs[h.ordinal()]; }
 
     public static Cell partner(Cell c) {
         switch (c) {

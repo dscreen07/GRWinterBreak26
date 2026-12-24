@@ -13,18 +13,18 @@ import java.util.List;
  * x and y are inches, heading is degrees (0 = facing blue, 90 = facing the far side, 180 = facing red).
  * A spot is only used when "confirmed" is true. Leave it false until the real position is drawn and checked.
  *
- * WAYPOINTS: points the robot drives THROUGH on the way to a spot, for example to go around the hive.
- * Without any, it drives in a straight line. To copy a path from the Pedro Visualizer:
- *   1. Draw the drive from the SHOOTING SPOT to the spot, as straight lines joined end to end.
+ * WAYPOINTS: points the robot drives THROUGH to get to a spot from the OTHER side of the hive (audience side or
+ * far side). From the same side, it drives in a straight line. To copy a path from the Pedro Visualizer:
+ *   1. Draw the drive to the spot from the shooting spot on the OTHER side, as straight lines joined end to end.
  *      Put each corner where the robot should pass.
  *   2. Write each corner's x and y as via(x, y), in driving order, after the spot's cycleSec:
  *        new Spot("flower 2", 20, 100, 180, true, false, 2.0, 12, via(25, 35), via(20, 70));
- *      The shooting spot and the spot itself are NOT waypoints.
+ *      The two ends of the drive are NOT waypoints.
  *   3. Don't copy "control points" from a curved line: the robot doesn't pass through those.
  *   4. Look at Auto's INIT screen: the spot must say "ready", not UNSAFE.
  * The robot rounds the corners into one smooth curve, so it won't match your lines exactly. The safety check
  * uses the real curve. Use as few waypoints as you can (1 to 3): many of them can make the curve swing wide.
- * On the way back, the robot uses the same waypoints in reverse.
+ * Driving away to the other side, the robot uses the same waypoints in reverse.
  */
 public final class AutoField {
     private AutoField() {}
@@ -44,8 +44,10 @@ public final class AutoField {
     public static final Spot FLOWER_1 = new Spot("flower 1", 20,     40,      180,     true,    false,     2.0,       12);
     public static final Spot FLOWER_2 = new Spot("flower 2", 20,     100,     180,     true,    false,     2.0,       12);
 
-    /** Where the robot shoots after a pickup. No cycle runs until this one is confirmed. */
-    public static final Spot SHOOTING_SPOT = new Spot("shooting spot", 50, 20, 180,    false,   false,     0,         0);
+    // Where the robot shoots: one spot for each cell. After the hive tips, the other cell is up, so Auto changes spots.
+    // >>> PLACEHOLDERS, not real positions. No cycle runs until the spot for the cell that's up is confirmed.
+    public static final Spot SHOOT_AUDIENCE = new Spot("audience shooting spot", 40, 20, 180, false, false, 0,         0);
+    public static final Spot SHOOT_FAR = new Spot("far shooting spot", 40, 115, 180,   false,   false,     0,         0);
 
     // Parking: pick side A or B with D-pad left / right during INIT. If one is blocked, the robot tries the other.
     // >>> PLACEHOLDERS, not real positions. Auto doesn't park until the real ones are confirmed.
@@ -60,7 +62,7 @@ public final class AutoField {
         public final boolean confirmed;   // is this the real position?
         public final double pickupSec;    // longest time to wait for pollen here
         public final double cycleSec;     // time for the whole cycle
-        public final List<Pose> waypoints;   // on the way there, in order (usually empty)
+        public final List<Pose> waypoints;   // from the other side of the hive, in order
 
         Spot(String name, double x, double y, double headingDeg, boolean armDown, boolean confirmed,
              double pickupSec, double cycleSec, Pose... waypoints) {
@@ -73,7 +75,7 @@ public final class AutoField {
             this.waypoints = Arrays.asList(waypoints);
         }
 
-        /** The same waypoints in reverse, for driving back. */
+        /** The same waypoints in reverse, for driving away to the other side. */
         public List<Pose> waypointsBack() {
             List<Pose> back = new ArrayList<>(waypoints);
             Collections.reverse(back);

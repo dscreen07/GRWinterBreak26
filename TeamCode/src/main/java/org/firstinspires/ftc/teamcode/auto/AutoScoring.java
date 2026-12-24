@@ -49,6 +49,12 @@ public class AutoScoring {
      */
     public static double EMPTY_CONFIRM_SEC = 0.5;
 
+    /**
+     * When feeding one at a time: if the transfer feeds this long and no shot is noticed, assume one pollen left
+     * anyway. Otherwise a missed shot would let a second one through.
+     */
+    public static double ONE_FEED_LIMIT_SEC = 1.0;
+
     private final Shooter shooter;
     private final Intake intake;
     private final Transfer transfer;
@@ -63,6 +69,10 @@ public class AutoScoring {
     private int shotsWanted = 0;
     private int shotsFired = 0;
     private boolean armed = false;
+    private boolean feedAllowed = true;      // set every loop by setFeeding()
+    private boolean oneAtATime = false;
+    private double oneFeedSec = 0;           // feeding time since the last pollen left
+    private int pollenFired = 0;             // since START, never reset
     private final ElapsedTime sinceLastShot = new ElapsedTime();
 
     public AutoScoring(HardwareMap hardwareMap) {
@@ -148,6 +158,23 @@ public class AutoScoring {
         update();
     }
 
+    // ---------------- Tipping (see TipGuard) ----------------
+
+    /** Call every loop. allowed = the transfer may feed. oneAtATime = close it again after every pollen. */
+    public void setFeeding(boolean allowed, boolean oneAtATime) {
+        feedAllowed = allowed;
+        this.oneAtATime = oneAtATime;
+    }
+
+    /** How many pollen left the robot since START. */
+    public int getPollenFired() { return pollenFired; }
+
+    private void onePollenLeft() {
+        pollenFired++;
+        oneFeedSec = 0;
+        if (oneAtATime) feedAllowed = false;   // right now: don't wait for the next loop
+    }
+
     // ---------------- Pollen sensors ----------------
 
     /** For INIT: read the pollen sensors for the screen. Only reads, so nothing moves. */
@@ -159,6 +186,9 @@ public class AutoScoring {
 
     /** True when the sensors say the robot is full. Always false if they aren't working. */
     public boolean isFull() { return sensors.working() && sensors.isFull(); }
+
+    /** False = not installed or not trusted, so Auto counts shots instead. */
+    public boolean sensorsWorking() { return sensors.working(); }
 
     /** False only when the sensors are sure there's nothing to shoot. */
     public boolean mayHavePollen() { return !sensors.working() || sensors.hasPollen(); }
@@ -196,8 +226,15 @@ public class AutoScoring {
                 if (armed && drop > SHOT_DIP_TPS) {
                     armed = false;
                     shotsFired++;
+                    onePollenLeft();
                 }
             }
+            if (oneAtATime && transfer.getState() == Transfer.State.FEEDING) {
+                oneFeedSec += dt;
+                if (oneFeedSec > ONE_FEED_LIMIT_SEC) onePollenLeft();
+            }
+            if (!feedAllowed) sinceLastShot.reset();   // waiting on purpose isn't "ran out"
+
             boolean done = shotsFired >= shotsWanted;
             if (untilEmpty && sensors.working()) {
                 // Only count time while the transfer feeds: between shots it stops, and A can be clear.
@@ -212,7 +249,7 @@ public class AutoScoring {
             }
         }
 
-        transfer.requestFeed(shooting);
+        transfer.requestFeed(shooting && feedAllowed);
         transfer.update(shooter, intakeOn);
     }
 
