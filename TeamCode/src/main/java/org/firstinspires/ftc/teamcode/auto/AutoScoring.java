@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.shooter.Intake;
 import org.firstinspires.ftc.teamcode.shooter.Shooter;
 import org.firstinspires.ftc.teamcode.shooter.ShooterConstants;
+import org.firstinspires.ftc.teamcode.shooter.ShotCounter;
 import org.firstinspires.ftc.teamcode.shooter.Transfer;
 
 /**
@@ -39,9 +40,6 @@ public class AutoScoring {
      */
     public static double NO_SHOT_TIMEOUT_SEC = 1.5;
 
-    /** A speed drop bigger than this (ticks/s) counts as one shot. */
-    public static double SHOT_DIP_TPS = 120;
-
     /**
      * shootUntilEmpty() stops when sensor A has been clear for this much FEEDING time. Waiting for the wheel
      * doesn't count. It must be longer than BOTH: the gap between two pollen, and the time a pollen takes to
@@ -55,34 +53,14 @@ public class AutoScoring {
      */
     public static double ONE_FEED_LIMIT_SEC = 1.0;
 
-    // ---- Never hold more than 4 (rule G407) ----
-    /**
-     * How long one pollen takes to roll past sensor B with the intake on. Two pollen that touch look like one long
-     * one to B, so if B stays blocked longer than this, another pollen is counted. If you're not sure, go SHORTER:
-     * the robot may then stop with 3, but too long lets a 5th in. >>> Placeholder: measure on v2.
-     */
-    public static double POLLEN_PASS_SEC = 0.12;
-    /**
-     * Once full, run the intake backward this long. A 5th pollen right behind the 4th rolls back out, and no sensor
-     * can see it there, so this happens every time. Long enough to push out a 5th, short enough to keep the 4th.
-     * >>> Placeholder: measure on v2.
-     */
-    public static double PUSH_OUT_SEC = 0.30;
-
     private final Shooter shooter;
     private final Intake intake;
     private final Transfer transfer;
     private final PollenSensors sensors;
+    private final PollenCounter counter;             // never more than 4 pollen (rule G407)
+    private final ShotCounter shots = new ShotCounter();
 
-    private boolean intaking = false;
-    private int counted = 0;                 // pollen in the robot, counted at sensor B
-    private boolean wasBlocked = false;      // sensor B, last loop
-    private boolean stoppedAtFour = false;   // the 4th is at B: intake stopped, making sure it stays there
-    private boolean full = false;
-    private boolean pushingOut = false;      // intake running backward, in case a 5th got in
     private boolean ranEmpty = true;         // did the last shooting end because the robot was empty?
-    private final ElapsedTime sinceCounted = new ElapsedTime(), sinceStopped = new ElapsedTime(),
-            sincePushOut = new ElapsedTime();
     private boolean shooting = false;
     private boolean intakeWhileShooting = false;
     private boolean untilEmpty = false;      // stop when sensor A says the robot is empty
@@ -90,7 +68,6 @@ public class AutoScoring {
     private final ElapsedTime loopTimer = new ElapsedTime();
     private int shotsWanted = 0;
     private int shotsFired = 0;
-    private boolean armed = false;
     private boolean feedAllowed = true;      // set every loop by setFeeding()
     private boolean oneAtATime = false;
     private double oneFeedSec = 0;           // feeding time since the last pollen left
@@ -102,6 +79,7 @@ public class AutoScoring {
         intake = new Intake(hardwareMap);
         transfer = new Transfer(hardwareMap);
         sensors = new PollenSensors(hardwareMap);
+        counter = new PollenCounter(sensors);
     }
 
     // ---------------- Shooter ----------------
@@ -144,7 +122,7 @@ public class AutoScoring {
         shotsWanted = count;
         shotsFired = 0;
         ranEmpty = false;
-        armed = false;
+        shots.reset();
         sinceLastShot.reset();
     }
 
@@ -170,55 +148,16 @@ public class AutoScoring {
      * call startIntake() again. Returns right away.
      */
     public void startIntake() {
-        if (intaking) return;
-        intaking = true;
-        stoppedAtFour = false;
         // What's still in the robot? If shooting was cut short, count the ones that weren't shot.
-        counted = sensors.hasPollen() ? 1 : 0;
-        if (!ranEmpty) counted = Math.max(counted, shotsWanted - shotsFired);
-        wasBlocked = sensors.isBBlocked();
-        full = sensors.working() && (wasBlocked || counted >= PollenSensors.CAPACITY);
-        if (full) intaking = false;   // no room: don't start at all
+        counter.start(ranEmpty ? 0 : shotsWanted - shotsFired);
     }
 
-    public void stopIntake() { intaking = false; }
-
-    /**
-     * Never hold more than 4 pollen (rule G407). Runs every loop while the intake is on:
-     *   1. Count each pollen that reaches sensor B.
-     *   2. The 4th one: stop the intake right away.
-     *   3. B clears again soon? It was only passing through, so start again.
-     *   4. B stays blocked: full. Push out a 5th, in case one was right behind.
-     * The first three don't stop the intake: they would sit at B, with nothing to push them further in.
-     */
-    private void countPollen() {
-        boolean blocked = sensors.isBBlocked();
-        if (!stoppedAtFour) {
-            if (blocked && (!wasBlocked || sinceCounted.seconds() >= POLLEN_PASS_SEC)) {
-                counted++;
-                sinceCounted.reset();
-            }
-            if (blocked && counted >= PollenSensors.CAPACITY) {
-                stoppedAtFour = true;
-                sinceStopped.reset();
-            }
-        } else if (!blocked) {
-            stoppedAtFour = false;
-            counted = PollenSensors.CAPACITY - 1;
-        } else if (sinceStopped.seconds() >= PollenSensors.FULL_CONFIRM_SEC) {
-            full = true;
-            intaking = false;
-            pushingOut = true;
-            sincePushOut.reset();
-        }
-        wasBlocked = blocked;
-    }
+    public void stopIntake() { counter.stop(); }
 
     /** Stop everything (end of Auto). */
     public void stopAll() {
-        intaking = false;
+        counter.stopAll();
         shooting = false;
-        pushingOut = false;
         shooter.stop();
         update();
     }
@@ -250,7 +189,7 @@ public class AutoScoring {
     }
 
     /** True once 4 pollen are in, until the next startIntake(). Always false if the sensors aren't working. */
-    public boolean isFull() { return sensors.working() && full; }
+    public boolean isFull() { return counter.isFull(); }
 
     /** False = not installed or not trusted, so Auto counts shots instead. */
     public boolean sensorsWorking() { return sensors.working(); }
@@ -270,10 +209,10 @@ public class AutoScoring {
         double dt = loopTimer.seconds();
         loopTimer.reset();
 
-        if (sensors.working() && intaking) countPollen();
-        if (sincePushOut.seconds() >= PUSH_OUT_SEC) pushingOut = false;
+        counter.update();
 
-        boolean intakeOn = !pushingOut && ((intaking && !stoppedAtFour) || (shooting && intakeWhileShooting));
+        boolean pushingOut = counter.isPushingOut();
+        boolean intakeOn = !pushingOut && (counter.mayIntake() || (shooting && intakeWhileShooting));
         if (pushingOut) intake.reverse();
         else if (intakeOn) intake.in();
         else intake.stop();
@@ -281,19 +220,12 @@ public class AutoScoring {
 
         // Count shots: wheel READY, then a big speed drop = one scoring element went through.
         if (shooting) {
-            double target = shooter.controller.getTarget();
-            double drop = target - shooter.getVelocityTps();
-            if (shooter.isReady()) {
-                armed = true;
-            } else {
-                // Not ready (spinning up, or recovering from a shot): don't
-                // count this time toward the "ran out" timeout.
-                sinceLastShot.reset();
-                if (armed && drop > SHOT_DIP_TPS) {
-                    armed = false;
-                    shotsFired++;
-                    onePollenLeft();
-                }
+            // Not ready (spinning up, or recovering from a shot): don't
+            // count this time toward the "ran out" timeout.
+            if (!shooter.isReady()) sinceLastShot.reset();
+            if (shots.shotJustLeft(shooter)) {
+                shotsFired++;
+                onePollenLeft();
             }
             if (oneAtATime && transfer.getState() == Transfer.State.FEEDING) {
                 oneFeedSec += dt;
