@@ -16,6 +16,7 @@ public class HiveTracker {
     private final long[] lastAgreeMs = new long[2];     // when the camera last saw the state we think it's in
 
     private final boolean[] seen = new boolean[2];      // has the camera recognized this HIVE at all?
+    private final boolean[] driverSaid = new boolean[2]; // the driver pressed X or B, and the camera hasn't seen it since
 
     public static final int FRAMES_TO_FLIP = 3;          // TODO tune [DONE 11-18-2026]
     public static final long SETTLE_MS = 600;            // ignore tags this long after a flip (HIVE swinging) TODO tune [DONE 11-18-2026]
@@ -34,6 +35,7 @@ public class HiveTracker {
         if (upCell[h] != c) lastFlipMs[h] = nowMs;   // treat as a flip: ignore that HIVE's tags while it settles
         upCell[h] = c;
         disagreeCount[h] = 0;
+        driverSaid[h] = true;
     }
 
     public boolean isUp(Cell c) { return upCell[FieldConstants.hiveOf(c).ordinal()] == c; }
@@ -45,6 +47,7 @@ public class HiveTracker {
     public void observe(Cell c, boolean looksUp, long nowMs) {
         int h = FieldConstants.hiveOf(c).ordinal();
         seen[h] = true;
+        driverSaid[h] = false;
         boolean consistent = (upCell[h] == c) == looksUp;
         if (consistent) { disagreeCount[h] = 0; lastAgreeMs[h] = nowMs; return; }
         lastAgreeMs[h] = 0;   // the hive may have just tipped: older readings don't count any more
@@ -57,6 +60,14 @@ public class HiveTracker {
 
     /** How long ago (ms) the camera last confirmed which CELL is up. Huge if it hasn't, or if it just disagreed. */
     public long confirmedAgoMs(Hive h, long nowMs) { return nowMs - lastAgreeMs[h.ordinal()]; }
+
+    /**
+     * For the light: how old (seconds) is what you know about this HIVE? 0 if the driver told you with X or B, until
+     * the camera sees the HIVE again. (Auto uses confirmedAgoMs() instead: it only trusts the camera.)
+     */
+    public double knownAgoSec(Hive h, long nowMs) {
+        return driverSaid[h.ordinal()] ? 0 : confirmedAgoMs(h, nowMs) / 1000.0;
+    }
 
     /** False if the camera hasn't recognized this HIVE even once: it may be unplugged, or not measured yet. */
     public boolean everSeen(Hive h) { return seen[h.ordinal()]; }
