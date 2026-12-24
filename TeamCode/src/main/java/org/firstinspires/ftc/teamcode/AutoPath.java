@@ -44,7 +44,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   4. cycle: flower 2
  *   5. stop everything
  * A cycle is skipped if its spot isn't confirmed, its path is unsafe, the turret isn't homed, or there
- * isn't enough time left. Until the SHOOTING SPOT is confirmed there are no cycles: after the preloads,
+ * isn't enough time left. Then the next one is tried. Until the SHOOTING SPOT is confirmed there are no cycles: after the preloads,
  * the robot drives to the garden with the intake on and stops there.
  *
  * WHERE TO CHANGE THINGS:
@@ -144,6 +144,9 @@ public class AutoPath extends LinearOpMode {
                 conditional(() -> AutoField.SHOOTING_SPOT.confirmed,
                         sequential(
                                 // >>> Change the order, or add a cycle, here.
+                                // Each cycle checks the time itself. If one doesn't fit, it's skipped and the
+                                // next one is tried, so a shorter cycle can still run. A skipped cycle isn't
+                                // tried again: there's only less time later.
                                 cycle(AutoField.GARDEN),
                                 cycle(AutoField.FLOWER_1),
                                 cycle(AutoField.FLOWER_2)),
