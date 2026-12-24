@@ -121,8 +121,9 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
         Turret turret = new Turret(turretMotor);
 
         // HIVE state + Limelight. Starting the camera doesn't move anything.
-        // >>> TODO set from match setup: the CELL pointing at a FLOWER starts DOWN, the other is UP.
-        HiveTracker hives = new HiveTracker(Cell.RED_FAR, Cell.BLUE_FAR);
+        // The cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side,
+        // blue's on the far side. (Red was RED_FAR until 2026-12-23.)
+        HiveTracker hives = new HiveTracker(Cell.RED_AUD, Cell.BLUE_FAR);
         VisionRelocalizer vision = new VisionRelocalizer(hardwareMap.get(Limelight3A.class, "limelight"), hives);
         vision.start(0);
 

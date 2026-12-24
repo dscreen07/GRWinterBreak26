@@ -62,8 +62,9 @@ public class AimTestTeleOp extends OpMode {
         follower.setPose(new Pose(START_X, START_Y, Math.toRadians(90)));   // heading replaced at start() if HEADING_FROM_TAGS
         drive = new TeleOpDrive(follower);
 
-        // TODO set from match setup: the CELL pointing at a FLOWER starts DOWN, the other is UP
-        hives = new HiveTracker(Cell.RED_FAR, Cell.BLUE_FAR);
+        // The cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side,
+        // blue's on the far side. (Red was RED_FAR until 2026-12-23.)
+        hives = new HiveTracker(Cell.RED_AUD, Cell.BLUE_FAR);
 
         Limelight3A ll = hardwareMap.get(Limelight3A.class, "limelight");
         vision = new VisionRelocalizer(ll, hives);

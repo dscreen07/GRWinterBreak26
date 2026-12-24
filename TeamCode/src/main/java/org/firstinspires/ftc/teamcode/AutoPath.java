@@ -617,8 +617,9 @@ public class AutoPath extends LinearOpMode {
         turret = new Turret(turretMotor);
 
         // HIVE state + Limelight. Starting the camera doesn't move anything.
-        // >>> TODO set from match setup: the CELL pointing at a FLOWER starts DOWN, the other is UP.
-        hives = new HiveTracker(Cell.RED_FAR, Cell.BLUE_FAR);
+        // The cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side,
+        // blue's on the far side. (Red was RED_FAR until 2026-12-23.)
+        hives = new HiveTracker(Cell.RED_AUD, Cell.BLUE_FAR);
         vision = new VisionRelocalizer(hardwareMap.get(Limelight3A.class, "limelight"), hives);
         vision.start(0);
         // The camera isn't measured on v2 yet, so don't let it move the robot's position.
