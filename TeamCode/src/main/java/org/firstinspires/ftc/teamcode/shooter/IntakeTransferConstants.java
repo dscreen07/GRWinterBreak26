@@ -16,8 +16,8 @@ public final class IntakeTransferConstants {
     /**
      * Jam detection: if intake current stays above this many amps for
      * JAM_TIME_SEC, reverse for JAM_REVERSE_SEC, then resume.
-     * 0 = OFF. Turn it on AFTER watching "Intake current" on telemetry:
-     * set it ~1.5 A above the highest current you see during normal intaking.
+     * 0 = OFF. Keep it off until you measure it with "Intake: Current + Direction Check"
+     * (the steps are at the top of IntakeCurrentCheck.java).
      */
     public static double JAM_CURRENT_AMPS = 0.0;
     public static double JAM_TIME_SEC = 0.25;
