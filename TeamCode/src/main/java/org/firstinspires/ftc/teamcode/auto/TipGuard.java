@@ -61,6 +61,12 @@ public class TipGuard {
         grams = START_CELL_G;
     }
 
+    /** TeleOp: carry on with the weight Auto estimated. Call once at START. */
+    public void continueFrom(Cell upCell, double grams) {
+        this.upCell = upCell;
+        this.grams = grams;
+    }
+
     /** A pollen left the robot. */
     public void pollenFired(double nowSec) {
         fired++;
@@ -82,6 +88,15 @@ public class TipGuard {
 
     /** The estimated weight in the cell that's UP. */
     public double getGrams() { return grams; }
+
+    /**
+     * About how many more pollen until the hive tips? Only an ESTIMATE: it can't see misses or your partner's shots.
+     * It counts in pollen because your intake doesn't take nectar and your launcher can't shoot it: every scoring
+     * element you launch is a pollen. Never less than 1: if the hive is still up, it needs at least one more.
+     */
+    public int pollenToTip() {
+        return Math.max(1, (int) Math.ceil((TIP_THRESHOLD_G - grams) / POLLEN_G));
+    }
 
     /** True after a tip, until the robot is on the new side. */
     public boolean mustMove() { return mustMove; }

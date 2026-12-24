@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.auto.PollenCounter;
 import org.firstinspires.ftc.teamcode.auto.PollenSensors;
+import org.firstinspires.ftc.teamcode.auto.TipGuard;
 import org.firstinspires.ftc.teamcode.biobuzz.AimTestTeleOp;
 import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants;
 import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants.Cell;
@@ -72,7 +73,7 @@ import org.firstinspires.ftc.teamcode.shooter.Transfer;
  *
  * ============================== WHERE THE ROBOT STARTS ==============================
  *   After Auto: TeleOp continues from where Auto ended (position, alliance, turret zero, which
- *   cells are up).
+ *   cells are up, and the estimated weight in your cell).
  *   Practice without Auto: start at START_X / START_Y in AimTestTeleOp, facing heading 90.
  *   The heading is read from the HIVE tags during INIT (the robot must see a tag).
  *
@@ -139,12 +140,14 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
         Turret turret = new Turret(turretMotor);
 
         // HIVE state + Limelight. Starting the camera doesn't move anything.
-        // After Auto: the hive may have tipped, so continue with the cells Auto saw. Without Auto (practice): the cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side,
-        // blue's on the far side. (Red was RED_FAR until 2026-12-23.)
+        // After Auto: the hive may have tipped, so continue with the cells Auto saw.
+        // Without Auto (practice): the cells that start UP, from the competition manual (Figure 10-2): red's is
+        // on the audience side, blue's on the far side. (Red was RED_FAR until 2026-12-23.)
         HiveTracker hives = fromAuto ? new HiveTracker(PoseStorage.redUp, PoseStorage.blueUp)
                 : new HiveTracker(Cell.RED_AUD, Cell.BLUE_FAR);
         VisionRelocalizer vision = new VisionRelocalizer(hardwareMap.get(Limelight3A.class, "limelight"), hives);
         vision.start(0);
+        TipGuard tipGuard = new TipGuard();   // only for "Pollen to tip" on the screen: it never stops you from shooting
 
         // Settings that change while driving.
         boolean shooterOn = false;
@@ -194,6 +197,8 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
         shooter.readOnly();
         sensors.update();
         pollen.countFromSensors();
+        tipGuard.continueFrom(hives.upCell(Alliance.current.hive()),
+                fromAuto ? PoseStorage.cellGrams : TipGuard.START_CELL_G);
 
         // ======================= 2. LOOP =======================
         while (opModeIsActive()) {
@@ -249,6 +254,8 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
                     FieldConstants.openingX(hiveTarget), FieldConstants.openingY(hiveTarget));
             boolean turretReady = turretMotor.isHomed() && !turretMotor.zeroSuspect
                     && Math.abs(turret.aimErrorDeg()) < AIM_TOLERANCE_DEG;
+            tipGuard.update(hiveTarget);   // the other cell is up now? The hive tipped, so start again from empty
+            if (shotLeft) tipGuard.pollenFired(now / 1000.0);
 
             // ---- e. Intake + transfer + flower ----
             boolean wantIntake = gamepad1.left_trigger > 0.5;
@@ -306,6 +313,7 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
                     : String.format("%.1f / %.1f deg", Math.toDegrees(turret.targetAngle),
                             Math.toDegrees(turret.currentAngle())));
             telemetry.addData("Ready to shoot", ready ? "YES" : "no");
+            telemetry.addData("Pollen to tip", "about %d (estimate, counts only your shots)", tipGuard.pollenToTip());
             telemetry.addData("Battery", "%.2f V", shooter.getBatteryVolts());
             telemetry.addData("Intake", intake.getMode());
             telemetry.addData("Transfer", transfer.getState());
