@@ -37,6 +37,7 @@ public class ServoTurretActuator implements TurretActuator {
     @Override public void setAngle(double angleRad, double headingRate) {
         commanded = angleRad;
         double pos = CENTER_POS + angleRad / radPerPos;
+        // This turret CAN'T turn all the way around: past the end of its range, it waits at the end.
         servo.setPosition(Math.max(0, Math.min(1, pos)));
     }
 
@@ -45,8 +46,4 @@ public class ServoTurretActuator implements TurretActuator {
         double pos = (feedback.getVoltage() - V_AT_0) / (V_AT_1 - V_AT_0);
         return (pos - CENTER_POS) * radPerPos;
     }
-
-    // Limits = whatever the servo can physically reach either side of center
-    @Override public double minAngle() { return Math.min(-CENTER_POS * radPerPos, (1 - CENTER_POS) * radPerPos); }
-    @Override public double maxAngle() { return Math.max(-CENTER_POS * radPerPos, (1 - CENTER_POS) * radPerPos); }
 }

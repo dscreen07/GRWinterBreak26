@@ -17,8 +17,14 @@ import com.qualcomm.robotcore.hardware.DigitalChannel;
  *   A  : zero the encoder here (mark "here" as 0 ticks)
  *   Y  : toggle motor power on/off (starts OFF, so you can turn it by hand)
  *
- * Telemetry also records the magnet zone: the tick count where the switch turns on and off
+ * Telemetry also records the switch zone: the tick count where the switch turns on and off
  * on the last pass, and its center.
+ *
+ * MEASURE GEAR_RATIO: turn the turret the SAME way past the switch at least 2 times (by hand is fine).
+ * From one pass to the next is exactly one turret turn, so
+ *   ticks per turn / motor ticks per rev = GEAR_RATIO.
+ * More turns = a more exact number. Turning back past the switch starts the count again.
+ * Then put it in MotorTurretActuator and set GEAR_RATIO_CONFIRMED = true.
  */
 @TeleOp(name = "BIOBUZZ Turret Motor Calibration", group = "test")
 public class TurretMotorCalibration extends OpMode {
@@ -32,6 +38,15 @@ public class TurretMotorCalibration extends OpMode {
     private int zoneEnter = Integer.MIN_VALUE, zoneExit = Integer.MIN_VALUE;
     private int zeroOffset = 0;
 
+    // Measuring one full turn (raw encoder ticks, so pressing A doesn't disturb it)
+    private int lastPos = 0;
+    private int moveDir = 0;             // which way the turret moved last: +1 left, -1 right
+    private int enterDir = 0;            // which way it was moving when it reached the switch
+    private int enterPos = 0;
+    private int passDir = 0;             // direction of the passes being counted
+    private double firstCenter = 0, lastCenter = 0;
+    private int turns = 0;
+
     @Override
     public void init() {
         MotorTurretActuator.forgetHome();   // this OpMode resets the encoder: any saved zero is wrong now
@@ -43,6 +58,7 @@ public class TurretMotorCalibration extends OpMode {
         home = hardwareMap.get(DigitalChannel.class, "turretHome");
         home.setMode(DigitalChannel.Mode.INPUT);
         lastRaw = home.getState();
+        lastPos = motor.getCurrentPosition();
     }
 
     @Override
@@ -59,35 +75,62 @@ public class TurretMotorCalibration extends OpMode {
             cmd = -gamepad1.right_stick_x * MAX_POWER;   // stick LEFT = positive power
             if (gamepad1.right_trigger > 0.5) cmd /= 3;
         }
-        int ticks = motor.getCurrentPosition() - zeroOffset;
-        double ticksPerRevNow = MotorTurretActuator.MOTOR_TICKS_PER_REV * MotorTurretActuator.GEAR_RATIO;
-        double degNow = ticks * 360.0 / ticksPerRevNow;
-        // Soft limits (only meaningful after pressing A with the launcher FORWARD): block motion past them.
-        boolean atMax = degNow >= Math.toDegrees(MotorTurretActuator.MAX_ANGLE);
-        boolean atMin = degNow <= Math.toDegrees(MotorTurretActuator.MIN_ANGLE);
-        if ((atMax && cmd > 0) || (atMin && cmd < 0)) cmd = 0;
+        int pos = motor.getCurrentPosition();
+        if (pos != lastPos) moveDir = pos > lastPos ? 1 : -1;
+        lastPos = pos;
+        int ticks = pos - zeroOffset;
         motor.setPower(cmd);
 
         boolean raw = home.getState();
         if (raw != lastRaw) {
             boolean nowPresent = MotorTurretActuator.HOME_ACTIVE_LOW ? !raw : raw;
-            if (nowPresent) zoneEnter = ticks; else zoneExit = ticks;
+            if (nowPresent) {
+                zoneEnter = ticks;
+                enterDir = moveDir;
+                enterPos = pos;
+            } else {
+                zoneExit = ticks;
+                // Only count it if the turret went all the way across, not in and back out.
+                if (enterDir != 0 && moveDir == enterDir) countPass((enterPos + pos) / 2.0);
+                enterDir = 0;
+            }
         }
         lastRaw = raw;
 
         double ticksPerTurretRev = MotorTurretActuator.MOTOR_TICKS_PER_REV * MotorTurretActuator.GEAR_RATIO;
         telemetry.addData("motor power", powered ? String.format("ON  cmd %.2f", cmd) : "OFF (turn by hand)");
         telemetry.addData("encoder ticks (A = zero here)", ticks);
-        telemetry.addData("soft limit", atMax ? "AT MAX (CCW blocked)" : atMin ? "AT MIN (CW blocked)" : "ok");
         telemetry.addData("turret deg (from ticks)", "%.1f", ticks * 360.0 / ticksPerTurretRev);
         telemetry.addData("switch raw getState()", raw);
-        telemetry.addData("magnet present (per HOME_ACTIVE_LOW)", MotorTurretActuator.HOME_ACTIVE_LOW ? !raw : raw);
+        telemetry.addData("at the switch (per HOME_ACTIVE_LOW)", MotorTurretActuator.HOME_ACTIVE_LOW ? !raw : raw);
         if (zoneEnter != Integer.MIN_VALUE && zoneExit != Integer.MIN_VALUE) {
             double widthDeg = Math.abs(zoneExit - zoneEnter) * 360.0 / ticksPerTurretRev;
-            telemetry.addData("magnet zone enter / exit / center", "%d / %d / %.0f", zoneEnter, zoneExit, (zoneEnter + zoneExit) / 2.0);
-            telemetry.addData("magnet zone width (deg)", "%.1f", widthDeg);
+            telemetry.addData("switch zone enter / exit / center", "%d / %d / %.0f", zoneEnter, zoneExit, (zoneEnter + zoneExit) / 2.0);
+            telemetry.addData("switch zone width (deg)", "%.1f", widthDeg);
         }
-        telemetry.addData("expected ticks per turret rev", "%.0f", ticksPerTurretRev);
+        telemetry.addLine();
+        if (turns > 0) {
+            double ticksPerTurn = Math.abs(lastCenter - firstCenter) / turns;
+            telemetry.addData("full turns measured", "%d  (%s)", turns, passDir > 0 ? "left" : "right");
+            telemetry.addData("ticks per turret turn", "%.1f", ticksPerTurn);
+            telemetry.addData("MEASURED GEAR_RATIO", "%.4f", ticksPerTurn / MotorTurretActuator.MOTOR_TICKS_PER_REV);
+        } else {
+            telemetry.addLine("GEAR_RATIO: turn the SAME way past the switch 2 or more times");
+        }
+        telemetry.addData("GEAR_RATIO in the code", "%.4f  (%s)", MotorTurretActuator.GEAR_RATIO,
+                MotorTurretActuator.GEAR_RATIO_CONFIRMED ? "confirmed" : "PLACEHOLDER");
         telemetry.update();
+    }
+
+    /** The turret went all the way over the switch. Two passes in a row the same way = one full turn. */
+    private void countPass(double center) {
+        if (moveDir == passDir) {
+            turns++;
+        } else {
+            passDir = moveDir;   // first pass this way: start counting from here
+            firstCenter = center;
+            turns = 0;
+        }
+        lastCenter = center;
     }
 }

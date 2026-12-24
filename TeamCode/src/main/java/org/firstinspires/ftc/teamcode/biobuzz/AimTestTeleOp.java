@@ -62,8 +62,9 @@ public class AimTestTeleOp extends OpMode {
         follower.setPose(new Pose(START_X, START_Y, Math.toRadians(90)));   // heading replaced at start() if HEADING_FROM_TAGS
         drive = new TeleOpDrive(follower);
 
-        // TODO set from match setup: the CELL pointing at a FLOWER starts DOWN, the other is UP
-        hives = new HiveTracker(Cell.RED_FAR, Cell.BLUE_FAR);
+        // The cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side,
+        // blue's on the far side. (Red was RED_FAR until 2026-12-23.)
+        hives = new HiveTracker(Cell.RED_AUD, Cell.BLUE_FAR);
 
         Limelight3A ll = hardwareMap.get(Limelight3A.class, "limelight");
         vision = new VisionRelocalizer(ll, hives);
@@ -73,7 +74,7 @@ public class AimTestTeleOp extends OpMode {
         MotorTurretActuator.forgetHome();   // turret was placed by hand: always home fresh here
         TurretActuator act = TEST_BOT_SERVO
                 ? new ServoTurretActuator(hardwareMap, "turret", null)   // pass "turretFeedback" if the Axon feedback wire is on an analog port
-                : new MotorTurretActuator(hardwareMap, "turret", "turretHome");   // "turretHome" = magnetic switch digital port name
+                : new MotorTurretActuator(hardwareMap, "turret", "turretHome");   // "turretHome" = homing switch digital port name
         turret = new Turret(act);
         turretAct = act;
     }
@@ -91,6 +92,7 @@ public class AimTestTeleOp extends OpMode {
             }
             telemetry.addData("start heading from tags (deg)", "%.1f  (%d frames)", Math.toDegrees(tagHeading), hCount);
             telemetry.addData("heading used at START", HEADING_FROM_TAGS ? "from tags" : "90 (square start)");
+            if (!TEST_BOT_SERVO) telemetry.addLine(MotorTurretActuator.placementTip());
             telemetry.addLine("Keep the robot still. Press START when the heading is steady.");
             telemetry.update();
         }
@@ -160,7 +162,6 @@ public class AimTestTeleOp extends OpMode {
         telemetry.addData("red up / blue up", "%s / %s", hives.upCell(Hive.RED), hives.upCell(Hive.BLUE));
         telemetry.addData("turret target / actual", "%.1f° / %.1f°",
                 Math.toDegrees(turret.targetAngle), Math.toDegrees(turret.currentAngle()));
-        telemetry.addData("turret clamped (turn chassis!)", turret.clamped);
         if (turretAct instanceof MotorTurretActuator) {
             MotorTurretActuator m = (MotorTurretActuator) turretAct;
             telemetry.addData("turret mode", Double.isNaN(testAngleDeg) ? "AIMING at HIVE" : String.format("TEST ANGLE %.0f deg (RB = back to aiming)", testAngleDeg));
@@ -168,7 +169,7 @@ public class AimTestTeleOp extends OpMode {
                     GAINS[gainSel], MotorTurretActuator.kS, MotorTurretActuator.kP, MotorTurretActuator.kD,
                     MotorTurretActuator.kV, MotorTurretActuator.MAX_POWER);
             telemetry.addData("HOME_ANGLE (deg)", "%.2f", Math.toDegrees(MotorTurretActuator.HOME_ANGLE));
-            telemetry.addData("turret homed / failed", "%s / %s", m.isHomed(), m.homingFailed);
+            telemetry.addData("turret status", m.status());
             telemetry.addData("re-zeros / last correction (deg)", "%d / %.1f", m.zeroCount, m.lastCorrectionDeg);
             telemetry.addData("POSITION LOST / mismatch (deg)", m.zeroSuspect
                     ? String.format("YES - turret stopped, restart to re-home  (%.1f)", m.lastFalseTriggerDeg) : "no");
