@@ -47,6 +47,11 @@ if the code and this file disagree, the code is right. Point out the difference.
   `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" sh ./gradlew :TeamCode:assembleDebug`
 - Pedro Pathing: `com.pedropathing:revhub:3.0.2`, `tuning:1.0.3`, Ivy `pedro:1.1.1`.
   Check the real API in those versions before using a method.
+- Don't open anything outside `~/FTC` without asking Ms. Screen first.
+- Game rules and field facts come only from the manual in `~/FTC/reference`. No web sources for those.
+- Pedro Pathing, Ivy and the FTC SDK: the official docs and their GitHub repos are fine. Say which page you used.
+- Any other web search: ask Ms. Screen first.
+- Whenever a web source affects code or notes, say so when you explain the change.
 
 ## Project layout (`TeamCode/.../teamcode`)
 
