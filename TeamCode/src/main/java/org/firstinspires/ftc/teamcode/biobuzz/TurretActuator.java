@@ -12,8 +12,4 @@ public interface TurretActuator {
 
     /** Best estimate of the actual turret angle (measured if possible, else last command). */
     double angle();
-
-    /** Mechanical/cable limits for this build. */
-    double minAngle();
-    double maxAngle();
 }

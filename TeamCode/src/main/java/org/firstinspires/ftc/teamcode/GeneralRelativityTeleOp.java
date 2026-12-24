@@ -116,13 +116,14 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
         FlowerArm flower = new FlowerArm(hardwareMap);   // starts STOWED (up) at Start
 
         // Turret: keeps its zero from Auto. Without Auto, it homes right after START,
-        // so place it at its tape mark.
+        // so place it just before the homing switch.
         MotorTurretActuator turretMotor = new MotorTurretActuator(hardwareMap, "turret", "turretHome");
         Turret turret = new Turret(turretMotor);
 
         // HIVE state + Limelight. Starting the camera doesn't move anything.
-        // >>> TODO set from match setup: the CELL pointing at a FLOWER starts DOWN, the other is UP.
-        HiveTracker hives = new HiveTracker(Cell.RED_FAR, Cell.BLUE_FAR);
+        // The cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side,
+        // blue's on the far side. (Red was RED_FAR until 2026-12-23.)
+        HiveTracker hives = new HiveTracker(Cell.RED_AUD, Cell.BLUE_FAR);
         VisionRelocalizer vision = new VisionRelocalizer(hardwareMap.get(Limelight3A.class, "limelight"), hives);
         vision.start(0);
 
@@ -154,7 +155,7 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
                 telemetry.addData("Start heading from tags", hCount > 0
                         ? String.format("%.1f deg (%d frames)", Math.toDegrees(Math.atan2(hSumSin, hSumCos)), hCount)
                         : "no tag seen: using 90");
-                telemetry.addLine("Turret at its tape mark? It homes right after Start.");
+                telemetry.addLine(MotorTurretActuator.placementTip());
             }
             telemetry.update();
         }
@@ -207,8 +208,8 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
             Cell hiveTarget = hives.upCell(Alliance.current.hive());
             turret.aim(follower.pose(), follower.velocity().omega,
                     FieldConstants.openingX(hiveTarget), FieldConstants.openingY(hiveTarget));
-            boolean turretReady = turretMotor.isHomed() && !turretMotor.zeroSuspect && !turret.clamped
-                    && Math.abs(Math.toDegrees(turret.targetAngle - turret.currentAngle())) < AIM_TOLERANCE_DEG;
+            boolean turretReady = turretMotor.isHomed() && !turretMotor.zeroSuspect
+                    && Math.abs(turret.aimErrorDeg()) < AIM_TOLERANCE_DEG;
 
             // ---- e. Intake + transfer + flower ----
             boolean intaking = gamepad1.left_trigger > 0.5;
@@ -239,9 +240,7 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
             telemetry.addData("Shooter", "%s  %s  %.0f / %.0f tps",
                     shooterOn ? "ON" : "off", far ? "FAR" : "NEAR",
                     shooter.getVelocityTps(), shooter.controller.getTarget());
-            telemetry.addData("Turret", turretMotor.zeroSuspect ? "POSITION LOST: restart the OpMode"
-                    : !turretMotor.isHomed() ? (turretMotor.homingFailed ? "HOMING FAILED" : "homing...")
-                    : turret.clamped ? "out of range: turn the robot"
+            telemetry.addData("Turret", !turretMotor.isHomed() || turretMotor.zeroSuspect ? turretMotor.status()
                     : String.format("%.1f / %.1f deg", Math.toDegrees(turret.targetAngle),
                             Math.toDegrees(turret.currentAngle())));
             telemetry.addData("Ready to shoot", ready ? "YES" : "no");
