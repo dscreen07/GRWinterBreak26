@@ -47,6 +47,11 @@ public final class AutoField {
     /** Where the robot shoots after a pickup. No cycle runs until this one is confirmed. */
     public static final Spot SHOOTING_SPOT = new Spot("shooting spot", 50, 20, 180,    false,   false,     0,         0);
 
+    // Parking: pick side A or B with D-pad left / right during INIT. If one is blocked, the robot tries the other.
+    // >>> PLACEHOLDERS, not real positions. Auto doesn't park until the real ones are confirmed.
+    public static final Spot PARK_A = new Spot("park A",     12,     30,      180,     false,   false,     0,         0);
+    public static final Spot PARK_B = new Spot("park B",     12,     50,      180,     false,   false,     0,         0);
+
     /** One place on the field, and what the robot does there. */
     public static class Spot {
         public final String name;

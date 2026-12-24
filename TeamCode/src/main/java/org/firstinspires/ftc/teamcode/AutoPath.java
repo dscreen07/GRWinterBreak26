@@ -4,6 +4,7 @@ import com.pedropathing.api.Paths;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
 import com.pedropathing.paths.Path;
 import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
@@ -19,6 +20,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import org.firstinspires.ftc.teamcode.auto.AutoField;
 import org.firstinspires.ftc.teamcode.auto.AutoField.Spot;
@@ -42,19 +44,23 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   2. cycle: garden      (drive there, pick up pollen, drive back, shoot)
  *   3. cycle: flower 1    (same, with the flower arm down)
  *   4. cycle: flower 2
- *   5. stop everything
+ *   5. park on side A or B. If the way is blocked, back off and try the other side.
  * A cycle is skipped if its spot isn't confirmed, its path is unsafe, the turret isn't homed, or there
  * isn't enough time left. Then the next one is tried. Until the SHOOTING SPOT is confirmed there are no cycles: after the preloads,
- * the robot drives to the garden with the intake on and stops there.
+ * the robot drives to the garden with the intake on. Until a park spot is confirmed, it doesn't park.
+ * BUMP STOP: if something pushes the robot too close to the hive or the midline while it drives, it stops
+ * right away. Then it parks if there's a safe way from there. If not, it stays put.
  *
  * WHERE TO CHANGE THINGS:
  *   the order               autoRoutine(), just below the settings
  *   spots, waypoints, times auto/AutoField.java
+ *   parking and bumps       "PARKING" below
  *   the time budget         "TIME BUDGET" below
  *   robot size, safe zones  auto/PathSafety.java
  *   pollen sensors          auto/PollenSensors.java
  *
  * BEFORE START (INIT): press X to switch alliance RED <-> BLUE. Nothing moves during INIT.
+ *   Press D-pad left / right to pick park side A / B.
  *   Place the turret just before the homing switch (the INIT screen says which way it turns).
  *   The screen also shows which spots are ready, not confirmed, or UNSAFE.
  *
@@ -130,6 +136,8 @@ public class AutoPath extends LinearOpMode {
     private final ElapsedTime stepTimer = new ElapsedTime();    // since the current step began
     private final ElapsedTime cycleTimer = new ElapsedTime();   // since the current cycle began
 
+    private Spot parkSpot = AutoField.PARK_A;   // picked with the D-pad during INIT
+
     // For the Driver Hub
     private String step = "";
     private String cycleTimes = "";
@@ -154,10 +162,8 @@ public class AutoPath extends LinearOpMode {
                         sequential(
                                 instant(() -> scoring.startIntake()),
                                 driveTo(AutoField.GARDEN, AutoField.GARDEN.waypoints))),
-                instant(() -> {
-                    scoring.stopAll();
-                    step = "Done";
-                }));
+                park(),
+                instant(() -> step = "Done"));
     }
 
     // =====================================================================
@@ -179,7 +185,7 @@ public class AutoPath extends LinearOpMode {
         return timeLeft() > spot.cycleSec + PARK_SEC + MARGIN_SEC;
     }
 
-    /** During a cycle: if it runs late, every wait ends now, so there's still time to park. */
+    /** Before parking: if a step runs late, every wait ends now, so there's still time to park. */
     private boolean outOfTime() { return timeLeft() < PARK_SEC + MARGIN_SEC; }
 
     private double timeLeft() { return AUTO_SEC - autoTimer.seconds(); }
@@ -276,19 +282,146 @@ public class AutoPath extends LinearOpMode {
     private Command driveTo(Spot spot, List<Pose> waypoints) {
         return lazy(() -> {
             Path path = pathTo(follower.pose(), waypoints, spot);
-            String problem = PathSafety.check("to " + spot.name, path, PATH_ALLIANCE, false);
-            if (problem != null) return note("NOT DRIVING, UNSAFE: " + problem);
-
-            step = "Driving to " + spot.name;
-            stepTimer.reset();
-            // race() ends when the drive finishes or time runs out. If time runs out, follower.stop() is
-            // needed: without it, Pedro would keep driving.
-            return race(
-                    follow(follower, path),
-                    sequential(
-                            waitUntil(() -> stepTimer.seconds() > DRIVE_TIME_LIMIT_SEC || outOfTime()),
-                            instant(() -> follower.stop())));
+            return drive("to " + spot.name, path, () -> outOfTime());
         });
+    }
+
+    /** Check a path, then drive it. Stops early if stopEarly becomes true, or after DRIVE_TIME_LIMIT_SEC. */
+    private Command drive(String name, Path path, BooleanSupplier stopEarly) {
+        String problem = PathSafety.checkFromHere(name, path, PATH_ALLIANCE, false);
+        if (problem != null) return note("NOT DRIVING, UNSAFE: " + problem);
+
+        step = "Driving " + name;
+        stepTimer.reset();
+        driving = true;   // the bump stop watches while this is true
+        // race() ends when the drive finishes or has to stop. If it has to stop, follower.stop() is needed:
+        // without it, Pedro would keep driving.
+        return sequential(
+                race(
+                        follow(follower, path),
+                        sequential(
+                                waitUntil(() -> stepTimer.seconds() > DRIVE_TIME_LIMIT_SEC || stopEarly.getAsBoolean()),
+                                instant(() -> follower.stop()))),
+                instant(() -> driving = false));
+    }
+
+    // =====================================================================
+    //  PARKING, and what to do when something is in the way
+    // =====================================================================
+    /** Blocked = slower than this (inches per second) for BLOCKED_SEC, and still BLOCKED_FAR_IN from the end. */
+    public static double BLOCKED_SPEED = 2.0;   // >>> all placeholders: measure on v2
+    public static double BLOCKED_SEC = 0.7;
+    public static double BLOCKED_FAR_IN = 8.0;
+    /** How far to back off before driving around, and the longest time for that. */
+    public static double BACK_OFF_IN = 8.0;
+    public static double BACK_OFF_LIMIT_SEC = 1.5;
+    /** Only try the other side if there's at least this much time left. */
+    public static double DETOUR_SEC = 4.0;
+    /** While driving, stop if the robot gets this close to the hive zone or the midline. Keep it below PATH_MARGIN_IN. */
+    public static double BUMP_STOP_IN = 1.0;
+
+    private boolean driving = false;
+    private boolean blocked = false;
+    private final ElapsedTime sinceMoving = new ElapsedTime();
+    private final List<Pose> trail = new ArrayList<>();   // where the robot has been during this park drive
+    private int bumpStops = 0;
+    private double bumpStopIn = BUMP_STOP_IN;             // smaller for a moment while leaving after a bump
+
+    /** Park on the side picked in INIT. If the way is blocked, back off and try the other side once. */
+    private Command park() {
+        Spot other = parkSpot == AutoField.PARK_A ? AutoField.PARK_B : AutoField.PARK_A;
+        return sequential(
+                instant(() -> scoring.stopAll()),
+                raiseArm(),
+                parkAt(parkSpot),
+                conditional(() -> blocked,
+                        lazy(() -> detourTo(other)),
+                        nothing()));
+    }
+
+    private Command parkAt(Spot spot) {
+        return lazy(() -> {
+            blocked = false;
+            if (!spot.confirmed) return note(spot.name + ": not confirmed, so not parking there");
+            sinceMoving.reset();
+            trail.clear();
+            return drive("to " + spot.name, pathTo(follower.pose(), spot.waypoints, spot), () -> isBlocked(spot));
+        });
+    }
+
+    /** Back off the way the robot came, then park on the other side. If any of it is unsafe, stay put. */
+    private Command detourTo(Spot other) {
+        if (!other.confirmed) return note("blocked: staying put, " + other.name + " isn't confirmed");
+        if (timeLeft() < DETOUR_SEC) return note(String.format("blocked: staying put, only %.1f s left", timeLeft()));
+
+        // Check the WHOLE detour before moving at all.
+        Pose here = follower.pose(), back = backOffPose();
+        boolean needsBackOff = here.distance(back) > 1;
+        Path backOff = Paths.line(here, back).linear(here, back);
+        String problem = needsBackOff ? PathSafety.checkFromHere("backing off", backOff, PATH_ALLIANCE, false) : null;
+        if (problem == null) {
+            problem = PathSafety.checkFromHere("detour to " + other.name, pathTo(back, other.waypoints, other), PATH_ALLIANCE, false);
+        }
+        if (problem != null) return note("blocked: staying put, UNSAFE: " + problem);
+
+        return sequential(
+                note("blocked: trying " + other.name),
+                needsBackOff ? drive("back", backOff, () -> stepTimer.seconds() > BACK_OFF_LIMIT_SEC) : nothing(),
+                parkAt(other));   // if this one is blocked too, the robot stops there
+    }
+
+    private boolean isBlocked(Spot spot) {
+        boolean near = follower.pose().distance(spot.pose) < BLOCKED_FAR_IN;
+        if (near || speed() > BLOCKED_SPEED) sinceMoving.reset();
+        blocked = sinceMoving.seconds() > BLOCKED_SEC;
+        return blocked;
+    }
+
+    /** A place the robot just drove through, about BACK_OFF_IN behind it. It was clear a moment ago. */
+    private Pose backOffPose() {
+        Pose here = follower.pose();
+        for (int i = trail.size() - 1; i >= 0; i--) {
+            if (here.distance(trail.get(i)) >= BACK_OFF_IN) return trail.get(i);
+        }
+        return trail.isEmpty() ? here : trail.get(0);
+    }
+
+    private double speed() {
+        Velocity v = follower.velocity();
+        return Math.hypot(v.vx, v.vy);
+    }
+
+    /** Runs every loop: remembers where the robot has been, and stops it if a bump pushes it too close. */
+    private void watchDrive() {
+        if (!driving) return;
+        Pose here = follower.pose();
+        if (trail.isEmpty() || here.distance(trail.get(trail.size() - 1)) > 1) trail.add(here);
+
+        boolean tooClose = PathSafety.clearance(here, PATH_ALLIANCE, false) < bumpStopIn;
+        if (tooClose) stopAfterBump();
+        else if (PathSafety.clearance(here, PATH_ALLIANCE, false) >= BUMP_STOP_IN) bumpStopIn = BUMP_STOP_IN;
+    }
+
+    private void stopAfterBump() {
+        follower.stop();
+        Scheduler.reset();   // forget the rest of the plan
+        scoring.stopAll();
+        driving = false;
+        bumpStops++;
+        step = "Stopped: too close to the hive or midline";
+        if (bumpStops > 1) {
+            notes += "BUMP STOP again: staying put\n";
+            return;
+        }
+        notes += "BUMP STOP: parking if it's safe from here\n";
+        stepTimer.reset();
+        schedule(sequential(
+                // Let the robot stop first, so the path starts where it really is.
+                waitUntil(() -> speed() < BLOCKED_SPEED || stepTimer.seconds() > 0.5),
+                instant(() -> bumpStopIn = Math.max(0.1,
+                        Math.min(BUMP_STOP_IN, PathSafety.clearance(follower.pose(), PATH_ALLIANCE, false) - 0.5))),
+                park(),   // checks the path from here. If it's unsafe, the robot stays put.
+                instant(() -> step = "Done")));
     }
 
     private Command nothing() { return instant(() -> { }); }
@@ -390,7 +523,10 @@ public class AutoPath extends LinearOpMode {
             scoring.readSensorsInInit();
             if (gamepad1.x && !lastXInit) Alliance.current = Alliance.current.other();
             lastXInit = gamepad1.x;
+            if (gamepad1.dpad_left) parkSpot = AutoField.PARK_A;
+            if (gamepad1.dpad_right) parkSpot = AutoField.PARK_B;
             telemetry.addData("Alliance", "%s   (press X to change)", Alliance.current);
+            telemetry.addData("Parking", "%s   (D-pad left = A, right = B)", parkSpot.name);
             if (Alliance.current != PATH_ALLIANCE) {
                 telemetry.addLine("WARNING: the paths are drawn for " + PATH_ALLIANCE
                         + ". They will drive the " + PATH_ALLIANCE + " route.");
@@ -415,6 +551,7 @@ public class AutoPath extends LinearOpMode {
             scoring.update();
             follower.update();
             vision.update(follower, System.currentTimeMillis());   // only reads which CELL is up (no position corrections)
+            watchDrive();   // stops the robot if a bump pushed it too close to the hive or midline
             Scheduler.execute();
             flower.update();   // keeps the flower arm where the routine wants it
 
@@ -460,6 +597,17 @@ public class AutoPath extends LinearOpMode {
                     .append("\n");
             String wall = PathSafety.wallWarning("to " + spot.name,
                     pathTo(AutoField.START, spot.waypoints, spot), spot.armDown);
+            if (spot.confirmed && wall != null) report.append("  WALL WARNING: ").append(wall).append("\n");
+        }
+        // Parking usually starts from the shooting spot (or from the garden, until that's confirmed).
+        Spot last = AutoField.SHOOTING_SPOT.confirmed ? AutoField.SHOOTING_SPOT : AutoField.GARDEN;
+        for (Spot spot : new Spot[]{AutoField.PARK_A, AutoField.PARK_B}) {
+            Path path = pathTo(last.pose, spot.waypoints, spot);
+            String problem = PathSafety.check(last.name + " to " + spot.name, path, PATH_ALLIANCE, false);
+            String wall = PathSafety.wallWarning("to " + spot.name, path, false);
+            report.append("  ").append(spot.name).append(": ")
+                    .append(!spot.confirmed ? "not confirmed" : problem == null ? "ready" : "UNSAFE: " + problem)
+                    .append("\n");
             if (spot.confirmed && wall != null) report.append("  WALL WARNING: ").append(wall).append("\n");
         }
         if (!AutoField.SHOOTING_SPOT.confirmed) {

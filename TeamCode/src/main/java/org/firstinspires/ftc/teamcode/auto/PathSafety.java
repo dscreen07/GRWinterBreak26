@@ -62,6 +62,47 @@ public final class PathSafety {
     }
 
     /**
+     * Checks a path that starts where the robot REALLY is, just before driving it. After a bump, the robot may
+     * already be inside the margin, and check() would never let it leave. So here a path may start too close, but
+     * it must move away: never closer than before, and with the full margin back within LEAVE_IN.
+     */
+    public static String checkFromHere(String name, Path path, Alliance side, boolean armsDown) {
+        int steps = stepsFor(path);
+        double best = 0, driven = 0;
+        Pose last = path.get(0);
+        for (int i = 0; i <= steps; i++) {
+            Pose p = path.get((double) i / steps);
+            driven += Math.hypot(p.x() - last.x(), p.y() - last.y());
+            last = p;
+            double space = clearance(p, side, armsDown);
+            boolean full = space >= PATH_MARGIN_IN;
+            boolean leaving = space > 0 && space > best - 0.05 && driven < LEAVE_IN && i < steps;
+            if (!full && !leaving) {
+                return String.format("%s, %s at (%.0f, %.0f)", name,
+                        problemAt(p, side, armsDown, PATH_MARGIN_IN), p.x(), p.y());
+            }
+            best = Math.max(best, space);
+        }
+        return null;
+    }
+
+    /** The robot must have its full margin back after driving this far. */
+    public static double LEAVE_IN = 12.0;
+
+    /** Inches between the robot and the hive zone or midline, whichever is closer. Stops counting at PATH_MARGIN_IN. */
+    public static double clearance(Pose p, Alliance side, boolean armsDown) {
+        if (problemAt(p, side, armsDown, PATH_MARGIN_IN) == null) return PATH_MARGIN_IN;
+        if (problemAt(p, side, armsDown, 0) != null) return 0;
+        // Halve the gap again and again until it's exact enough.
+        double safe = 0, unsafe = PATH_MARGIN_IN;
+        for (int i = 0; i < 10; i++) {
+            double middle = (safe + unsafe) / 2;
+            if (problemAt(p, side, armsDown, middle) == null) safe = middle; else unsafe = middle;
+        }
+        return safe;
+    }
+
+    /**
      * Does the robot's outline go past a wall anywhere on the path? This is only a WARNING: the path can
      * still be driven, because pickups touch the wall on purpose. No margin is added, for the same reason.
      * Returns null if it stays inside, or a message with the WORST spot: which path, how far, and where.
