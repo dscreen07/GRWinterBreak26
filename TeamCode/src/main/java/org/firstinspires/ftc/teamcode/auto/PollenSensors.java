@@ -7,7 +7,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 /**
  * Two beam breaks that show how much pollen is in the robot:
  *   A = the first spot, waiting for the transfer.  Blocked = there is pollen to shoot.
- *   B = the fourth spot, nearest the intake.       Blocked (and staying blocked) = full, 4 pollen.
+ *   B = the fourth spot, nearest the intake.       AutoScoring counts the pollen going past it.
  *
  * This class only READS sensors, so it's safe to use during INIT.
  */
@@ -26,12 +26,12 @@ public class PollenSensors {
     /** A sensor must read the same this long before the code believes it, so a flicker is ignored. */
     public static double DEBOUNCE_SEC = 0.05;
     /**
-     * B must stay blocked this long to count as "full". Every pollen passes B on its way in, so this must be
-     * LONGER than one pollen takes to roll past. >>> Measure on v2.
+     * After the 4th pollen reaches B, the intake is stopped and B must stay blocked this long to count as "full".
+     * If B clears sooner, that pollen was only passing through, and the intake starts again.
      */
     public static double FULL_CONFIRM_SEC = 0.25;
 
-    /** How many pollen fill the robot. */
+    /** The most pollen the robot may hold (rule G407). */
     public static final int CAPACITY = 4;
 
     private DigitalChannel a, b;   // stay null until the sensors are installed
@@ -62,14 +62,14 @@ public class PollenSensors {
         if (preloaded >= CAPACITY && !spotB.blocked) trusted = false;
     }
 
-    /** False = not installed or not trusted: use timing, and ignore hasPollen() and isFull(). */
+    /** False = not installed or not trusted: use timing, and ignore hasPollen() and isBBlocked(). */
     public boolean working() { return a != null && trusted; }
 
     /** A is blocked: there is pollen waiting for the transfer. */
     public boolean hasPollen() { return spotA.blocked; }
 
-    /** B has stayed blocked long enough: the robot is full. */
-    public boolean isFull() { return spotB.blocked && spotB.sinceChange.seconds() >= FULL_CONFIRM_SEC; }
+    /** B is blocked: a pollen is at the fourth spot, or just passing it on the way in. */
+    public boolean isBBlocked() { return spotB.blocked; }
 
     /** For the Driver Hub. */
     public String status() {
@@ -81,14 +81,12 @@ public class PollenSensors {
     /** Ignores changes shorter than DEBOUNCE_SEC. */
     private static class Debounce {
         boolean blocked = false;
-        final ElapsedTime sinceChange = new ElapsedTime();       // since "blocked" last changed
         private final ElapsedTime different = new ElapsedTime(); // how long the reading has disagreed with it
         private boolean first = true;
 
         void update(boolean reading) {
             if (first || reading == blocked) different.reset();
             if (first || different.seconds() >= DEBOUNCE_SEC) {
-                if (reading != blocked) sinceChange.reset();
                 blocked = reading;
                 first = false;
             }
