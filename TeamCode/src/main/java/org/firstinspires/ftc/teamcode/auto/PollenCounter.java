@@ -8,7 +8,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  *
  * AUTO:   start(), update() EVERY loop after sensors.update(), stop()
  * TELEOP: the driver presses and lets go all the time, so there the count has to carry on:
- *         countFromSensors() once at START, then setWanted(trigger) and update() EVERY loop,
+ *         countFromSensors() once at START, then setShooting(trigger), setWanted(trigger) and update() EVERY loop,
  *         and pollenShot() after each shot
  *
  * If the sensors aren't working, there's no count, and mayIntake() stays true until stop().
@@ -30,11 +30,18 @@ public class PollenCounter {
      * TeleOp: when the intake starts again with a pollen still at B, that pollen is already counted. Give it this long
      * to roll forward before B counts another one. >>> Placeholder: measure on v2.
      */
-    public static double ROLL_UP_SEC = 0.30;
-    /** TeleOp: after a shot from 4 pollen, the longest the intake runs to bring the next one to A. */
+    public static double ROLL_UP_SEC = 0.15;
+    /**
+     * TeleOp: while moving the line up, run the intake backward this long once B sees a pollen. It knocks away the
+     * pollen waiting at the mouth, so moving up doesn't pull in one too many. It should move the line back a little
+     * more than one pollen: both a shorter and a longer time let a 5th in more often.
+     * >>> Placeholder: measure on v2 before you trust the pollen limit (steps in PROJECT_NOTES.md).
+     */
+    public static double NUDGE_BACK_SEC = 0.25;
+    /** TeleOp: after a shot, the longest the intake runs to bring the next one to A. */
     public static double MOVE_UP_LIMIT_SEC = 0.75;
     /**
-     * TeleOp: the transfer has been feeding this long, but A is clear: a shot was missed, so correct the count.
+     * TeleOp: the pollen at A has been gone this long while feeding, but the wheel didn't notice a shot: count it.
      * It must be longer than a pollen takes from A to the flywheel. >>> Placeholder: measure on v2.
      */
     public static double MISSED_SHOT_SEC = 0.5;
@@ -48,7 +55,13 @@ public class PollenCounter {
     private boolean full = false;
     private boolean pushingOut = false;      // intake running backward, in case a 5th got in
     private double passSec = POLLEN_PASS_SEC;   // how long B may stay blocked before it counts as another pollen
-    private boolean movingUp = false;           // TeleOp: after a shot from 4, see moveUp()
+    private boolean movingUp = false;           // TeleOp: after a shot, see moveUp()
+    private boolean shooting = false;           // TeleOp: the driver is holding a shoot button
+    private boolean unloading = false;          // TeleOp: shooting, so no collecting, see setShooting()
+    private boolean nudged = false;             // TeleOp: already ran backward during this move up
+    private boolean triedAgain = false;         // TeleOp: moved up once more, because A was empty with 4 loaded
+    private boolean seenAtA = false;            // TeleOp: A saw a pollen since the last shot
+    private double pushSec = PUSH_OUT_SEC;      // how long to run backward this time
     private double usedSec = 0;                 // TeleOp: intake time the pollen at B already had, before a stop
     private final ElapsedTime sinceCounted = new ElapsedTime(), sinceStopped = new ElapsedTime(),
             sincePushOut = new ElapsedTime(), sinceMovingUp = new ElapsedTime(), feedingNothing = new ElapsedTime();
@@ -81,7 +94,7 @@ public class PollenCounter {
             if (movingUp) moveUp();   // TeleOp only
             else countPollen();
         }
-        if (sincePushOut.seconds() >= PUSH_OUT_SEC) pushingOut = false;
+        if (sincePushOut.seconds() >= pushSec) pushingOut = false;
     }
 
     /**
@@ -117,7 +130,12 @@ public class PollenCounter {
         full = true;
         counted = PollenSensors.CAPACITY;
         intaking = false;
+        pushBack(PUSH_OUT_SEC);
+    }
+
+    private void pushBack(double seconds) {
         pushingOut = true;
+        pushSec = seconds;
         sincePushOut.reset();
     }
 
@@ -131,6 +149,7 @@ public class PollenCounter {
         stopAll();
         stoppedAtFour = false;
         movingUp = false;
+        unloading = false;
         usedSec = 0;
         boolean a = sensors.hasPollen(), b = sensors.isBBlocked();
         counted = a && b ? PollenSensors.CAPACITY : a ? 1 : 0;
@@ -138,12 +157,25 @@ public class PollenCounter {
         wasBlocked = b;
     }
 
+    /**
+     * Call EVERY loop, before pollenShot(). shooting = the driver is holding a shoot button.
+     * After a shot with it held, you're UNLOADING: the intake doesn't collect. It only moves the next pollen up after
+     * each shot (or takes in a new one, if the robot is empty). Let go of the button to collect again.
+     */
+    public void setShooting(boolean shooting) {
+        this.shooting = shooting;
+        if (!shooting && unloading) {
+            unloading = false;
+            if (sensors.hasPollen() && sensors.isBBlocked()) setFull();   // one came in while moving up: 4 again
+        }
+    }
+
     /** Call EVERY loop, before update(). wanted = the driver is holding the intake trigger. */
     public void setWanted(boolean wanted) {
         if (!wanted && intaking && !stoppedAtFour) {   // (if the 4th just came in, finish checking it first)
             intaking = false;
             usedSec = wasBlocked ? usedSec + sinceCounted.seconds() : 0;
-        } else if (wanted && !intaking && !full && !pushingOut) {
+        } else if (wanted && !intaking && !full && !pushingOut && (!unloading || movingUp)) {
             intaking = true;
             // A pollen still at B is already counted: give it time to roll forward, minus the time it already had.
             passSec = ROLL_UP_SEC - usedSec;
@@ -152,40 +184,67 @@ public class PollenCounter {
         }
     }
 
-    /** A pollen was shot, so there's room for one more. */
+    /** A shot is confirmed: count down by one. (The count is also set to 0 when moveUp() finds the robot empty.) */
     public void pollenShot() {
-        if (full || stoppedAtFour) {
-            movingUp = true;
-            sinceMovingUp.reset();
-        }
+        if (full || stoppedAtFour || shooting) startMovingUp();
         counted = Math.max(0, counted - 1);
+        seenAtA = false;
+        triedAgain = false;
+    }
+
+    /** setWanted() starts the intake for this, as soon as the driver holds the intake trigger. */
+    private void startMovingUp() {
+        unloading = shooting;
+        movingUp = true;
+        nudged = false;
+        intaking = false;
         full = false;
         stoppedAtFour = false;
     }
 
     /**
-     * After a shot from 4 pollen: move the line up until the next pollen reaches A, and don't count during that.
-     * (Pushing out a 5th slid the whole line back, so pollen that are already counted roll past B again.)
+     * After a shot: move the line up until the next pollen reaches A, and don't count during that.
+     * (Running backward slid the whole line back, so pollen that are already counted roll past B again.)
      */
     private void moveUp() {
+        boolean atB = sensors.isBBlocked();
         if (sensors.hasPollen()) {
-            movingUp = false;     // the line is packed again: carry on counting at B
-            wasBlocked = sensors.isBBlocked();
+            movingUp = false;     // the next one is ready
+            wasBlocked = atB;
             passSec = POLLEN_PASS_SEC;
             sinceCounted.reset();
+            if (unloading) intaking = false;   // wait for the next shot
+        } else if (unloading && atB && !nudged) {
+            nudged = true;        // more pollen is coming in: back off once, to leave a gap behind this one
+            intaking = false;     // setWanted() starts it again
+            pushBack(NUDGE_BACK_SEC);
         } else if (sinceMovingUp.seconds() >= MOVE_UP_LIMIT_SEC) {
-            movingUp = false;     // nothing reached A: stop, so a broken sensor can't let more in
-            setFull();
+            if (atB) {
+                movingUp = false;     // B sees pollen but A doesn't: stop, so a broken sensor can't let more in
+                setFull();
+            } else {
+                counted = 0;          // nothing at A or B: empty. Keep running until the next one comes
+                wasBlocked = false;
+                if (!unloading) movingUp = false;
+            }
         }
     }
 
     /** Call EVERY loop. feeding = the transfer is feeding the flywheel right now. */
     public void checkMissedShot(boolean feeding) {
+        if (sensors.hasPollen()) {
+            seenAtA = true;
+            triedAgain = false;
+        }
         if (!feeding || sensors.hasPollen()) feedingNothing.reset();
-        if (feedingNothing.seconds() < MISSED_SHOT_SEC) return;
-        feedingNothing.reset();
-        if (full) pollenShot();                                      // A is empty, so there can't be 4
-        else if (intaking && !sensors.isBBlocked()) counted = 0;     // the intake pushes, but nothing comes: empty
+        // A had a pollen, the transfer took it, and it's still gone: that confirms a shot too. Only once per pollen.
+        if (seenAtA && feedingNothing.seconds() >= MISSED_SHOT_SEC) pollenShot();
+        // 4 loaded, but none of them reached A yet, so there's nothing to feed: move them up. No shot, so no counting
+        // down. Only once: if A still sees nothing, it's probably broken.
+        if (full && !seenAtA && !triedAgain && feedingNothing.seconds() >= MISSED_SHOT_SEC) {
+            triedAgain = true;
+            startMovingUp();
+        }
     }
 
     // ---------------- For both ----------------

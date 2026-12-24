@@ -41,6 +41,8 @@ if the code and this file disagree, the code is right. Point out the difference.
 - **On its own branch until it's tested on the robot:** anything that changes how the robot
   moves or aims.
 - Explain each change in plain words, so the student can explain it to judges.
+- Never change a test's limit to make it pass without asking first. A failing test means stop and report.
+- Project files are only changed with the edit tool, never by a script or a shell command, so every change is visible.
 - Prefer changing an existing file over adding one. Don't leave unused files behind.
 - When unsure about hardware, wiring or a rule, ask instead of guessing.
 - Build, from the project folder (uses the Java that comes with Android Studio):
@@ -107,12 +109,19 @@ Tested with a pretend robot only. **Not tested on the robot yet.** Rule numbers 
 
 - **The limit.** Same counting as Auto (`PollenCounter`). At the 4th pollen the intake stops, then runs backward for a
   moment in case a 5th got in.
-- **Careful: the limit isn't perfect if you shoot while collecting.** In the pretend tests with pollen coming in nonstop,
-  up to 7 were inside, for up to 1.2 s, again and again. G407 forgives a 5th that's quickly reversed out, but repeated
-  moments with 5 or more are likely to be called STRATEGIC (major foul and yellow card), even if the robot pushes the
-  extra ones out. So don't drive through a pile of pollen with both triggers held.
-- **After a shot from 4,** holding left trigger moves the line up until sensor A sees the next pollen, for
-  `MOVE_UP_LIMIT_SEC` at most.
+- **No collecting while shooting.** After a shot with right trigger (or right bumper) held, the intake doesn't collect.
+  Holding left trigger only moves the next pollen up to sensor A, or takes in a new one if the robot is empty. On the
+  way it runs backward once, for `NUDGE_BACK_SEC`, to knock away the pollen waiting at the mouth. Let go of right
+  trigger to collect again.
+- **The count goes down only on a confirmed shot:** the flywheel slows down, or the pollen at sensor A is gone for
+  `MISSED_SHOT_SEC` while feeding. One exception: if the intake runs for `MOVE_UP_LIMIT_SEC` and both sensors stay clear,
+  the robot is empty, so the count starts again at 0.
+- **Worst case in the pretend tests:** both triggers held for 2 minutes, pollen arriving nonstop. The most ever held was
+  5, for 0.56 s in total. The robot shot 111.
+- **Don't trust the limit until `NUDGE_BACK_SEC` is measured** (step 6 below). With a wrong value for the intake's speed,
+  the pretend robot was over 4 for up to 25 s, and once held 6. G407 forgives a 5th that's quickly reversed out, but
+  repeated moments with 5 or more are likely to be called STRATEGIC (major foul and yellow card), even if the robot
+  pushes the extra ones out. Until then, don't hold both triggers in a pile of pollen.
 - **No sensors, or limit off:** nothing stops the intake. The driver counts.
 - **"CHECK THE POLLEN SENSORS"** on the screen: sensor B sees pollen but A doesn't, for longer than `SENSOR_ODD_SEC`
   while left trigger is held. Pollen in a line can't do that, so a sensor is probably dirty, bumped or unplugged.
@@ -148,10 +157,19 @@ Do steps 11, 12, 28 and 29 of "Before auto-cycles can merge into main" first: th
 3. `ledShoot` is green exactly when right trigger shoots.
 4. Load 4 pollen by hand, then hold **only right trigger**: do pollen 2 to 4 reach the transfer with the intake off?
    The code assumes they don't, so the driver holds left trigger too.
-5. Feed 6 pollen as fast as you can: it ends with 4 or fewer, with one long rumble. Then collect and shoot at the same
-   time, and film it: how many are inside, how long, and how often?
-6. Set `ROLL_UP_SEC` (a pollen stopped at B rolls clear of it), `MOVE_UP_LIMIT_SEC` (the next pollen reaches A after a shot)
-   and `MISSED_SHOT_SEC` (longer than a pollen takes from A to the flywheel). All three are in `PollenCounter`.
+5. Set `ROLL_UP_SEC` (a pollen stopped at B rolls clear of it; too long lets a 5th in), `MOVE_UP_LIMIT_SEC` (the next
+   pollen reaches A after a shot) and `MISSED_SHOT_SEC` (longer than a pollen takes from A to the flywheel). All three
+   are in `PollenCounter`. Then feed 6 pollen as fast as you can: it ends with 4 or fewer, with one long rumble.
+6. **`NUDGE_BACK_SEC`, before you trust the pollen limit.** It should move the line back a little more than one pollen. Hold
+   both triggers for 2 minutes while someone keeps feeding pollen into the intake, and film it in slow motion from the
+   side. Try 0.15, 0.20, 0.25, 0.30 and 0.35. Goal: never 6, and no more than 1 second over 4 in total. Keep the best
+   one, then film it twice more. Measure again if the intake's motor, gearing or wheels change.
+
+   | `NUDGE_BACK_SEC` | Most pollen held | Total time over 4 (s) | Date |
+   | --- | --- | --- | --- |
+   | 0.25 (pretend robot only) | 5 | 0.56 | 2026-12-23 |
+   | | | | |
+
 7. Unplug sensor A, then B: the warning shows when it should, and D-pad right gets the intake back.
 8. Left bumper at 4 pollen: the intake and the transfer both run backward.
 9. Tip the hive in Auto, then start TeleOp: the turret aims at the new cell, and "Pollen to tip" says about 8.

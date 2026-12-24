@@ -47,6 +47,8 @@ import org.firstinspires.ftc.teamcode.shooter.Transfer;
  *   left trigger    intake in (hold) - stops by itself at 4 pollen (rule G407), with one long rumble
  *   right trigger   SHOOT (hold) - feeds only when the wheel is at speed AND the turret is on target
  *                   Shoots whatever is loaded, 1 to 4. It never waits for 4 pollen.
+ *                   Hold left trigger too: it moves the next pollen up. It doesn't collect again until
+ *                   you let go of right trigger, or the robot is empty (rule G407).
  *   right bumper    transfer forward (hold) - waits for the wheel, but NOT the turret (backup if
  *                   the turret has a problem)
  *   left bumper     transfer AND intake reverse (hold) - always works, even at 4 pollen
@@ -264,6 +266,7 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
             // Never hold more than 4 pollen (rule G407). Without working sensors there's no limit: count yourself.
             boolean limiting = limitOn && sensors.working();
             if (limiting) {
+                pollen.setShooting(gamepad1.right_trigger > 0.5 || gamepad1.right_bumper);   // no collecting while shooting
                 if (shotLeft) pollen.pollenShot();
                 pollen.checkMissedShot(transfer.getState() == Transfer.State.FEEDING);
                 if (reversing) pollen.countFromSensors();   // pollen may be leaving
