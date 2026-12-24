@@ -38,6 +38,14 @@ public final class FieldConstants {
     /** The field is about 141 in on both axes (0 = the red wall and the audience wall). Real fields vary a little. */
     public static final double FIELD_SIZE_IN = 141.0;
 
+    // ---------------- Loading zone (parking) ----------------
+    /**
+     * RED's loading zone: {min x, min y, max x, max y}, tape included. 11 in deep from the red wall, about 23 in wide.
+     * The size is from the competition manual (9.3). The place is read from its Figures 9-3 and 9-4: between tile
+     * seams 4 and 5, on the far side. >>> Check it with a tape measure on a real field.
+     */
+    public static final double[] RED_LOADING_ZONE = {0, 94.2, 11, 117.2};
+
     // ---------------- Hive zone: no part of the robot may ever be in here ----------------
     // From the competition manual (49.46-49.6 in wide, 38.85-38.95 in deep, 69.5 in tall): the larger numbers.
     // The wide side runs red to blue (x). Checked with the tags: they reach 20.9 in from the center along x,

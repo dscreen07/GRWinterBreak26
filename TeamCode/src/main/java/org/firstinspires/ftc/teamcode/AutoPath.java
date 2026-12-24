@@ -427,7 +427,7 @@ public class AutoPath extends LinearOpMode {
         return sequential(
                 instant(() -> scoring.stopAll()),
                 raiseArm(),
-                parkAt(parkSpot),
+                conditional(() -> isParked(), nothing(), parkAt(parkSpot)),
                 conditional(() -> blocked,
                         lazy(() -> detourTo(other)),
                         nothing()));
@@ -466,11 +466,15 @@ public class AutoPath extends LinearOpMode {
                 parkAt(other));   // if this one is blocked too, the robot stops there
     }
 
+    /** Any part of the robot in the loading zone counts as parked. */
+    private boolean isParked() { return PathSafety.isInLoadingZone(follower.pose(), 0); }
+
     private boolean isBlocked(Spot spot) {
         boolean near = follower.pose().distance(spot.pose) < BLOCKED_FAR_IN;
         if (near || speed() > BLOCKED_SPEED) sinceMoving.reset();
-        blocked = sinceMoving.seconds() > BLOCKED_SEC;
-        return blocked;
+        boolean stuck = sinceMoving.seconds() > BLOCKED_SEC;
+        blocked = stuck && !isParked();   // already in the zone? Then stop here: that counts, no detour needed
+        return stuck;
     }
 
     /** A place the robot just drove through, about BACK_OFF_IN behind it. It was clear a moment ago. */
@@ -692,6 +696,7 @@ public class AutoPath extends LinearOpMode {
 
             telemetry.addData("Shooter", "%.0f / %.0f tps  %s", scoring.getShooterVelocity(),
                     scoring.getShooterTarget(), scoring.isShooterReady() ? "READY" : "");
+            telemetry.addData("Parked", isParked() ? "YES" : "no");
             telemetry.addData("Hive", tipGuard.status(autoTimer.seconds()));
             telemetry.addData("Shots fired", scoring.getShotsFired());
             telemetry.addData("Pollen sensors", scoring.getSensorStatus());
@@ -722,6 +727,8 @@ public class AutoPath extends LinearOpMode {
         for (Spot spot : new Spot[]{AutoField.PARK_A, AutoField.PARK_B}) {
             Path path = pathTo(last.pose, waypointsFor(last.pose, last, spot), spot);
             String problem = PathSafety.check(last.name + " to " + spot.name, path, PATH_ALLIANCE, false);
+            // (0.1 in less, so rounding can't fail it)
+            if (problem == null && !PathSafety.isInLoadingZone(spot.pose, AutoField.PARK_INSIDE_IN - 0.1)) problem = "doesn't reach the loading zone";
             String wall = PathSafety.wallWarning("to " + spot.name, path, false);
             report.append("  ").append(spot.name).append(": ")
                     .append(!spot.confirmed ? "not confirmed" : problem == null ? "ready" : "UNSAFE: " + problem)

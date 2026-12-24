@@ -2,6 +2,8 @@ package org.firstinspires.ftc.teamcode.auto;
 
 import com.pedropathing.math.Pose;
 
+import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -49,10 +51,16 @@ public final class AutoField {
     public static final Spot SHOOT_AUDIENCE = new Spot("audience shooting spot", 40, 20, 180, false, false, 0,         0);
     public static final Spot SHOOT_FAR = new Spot("far shooting spot", 40, 115, 180,   false,   false,     0,         0);
 
-    // Parking: pick side A or B with D-pad left / right during INIT. If one is blocked, the robot tries the other.
-    // >>> PLACEHOLDERS, not real positions. Auto doesn't park until the real ones are confirmed.
-    public static final Spot PARK_A = new Spot("park A",     12,     30,      180,     false,   false,     0,         0);
-    public static final Spot PARK_B = new Spot("park B",     12,     50,      180,     false,   false,     0,         0);
+    // Parking: any part of the robot in the loading zone counts, so each spot reaches just a little past the tape.
+    // Two spots, so your partner fits too: A is the half nearer the audience, B the far half.
+    // Pick with D-pad left / right during INIT. If one is blocked, the robot tries the other.
+    // You only choose y, the MIDDLE of the robot. parkPose() works out the rest.
+    // >>> PLACEHOLDERS, from the manual's figures and the estimated robot size. Check them on a field.
+    /** How far the robot's front edge goes past the loading zone's tape. */
+    public static double PARK_INSIDE_IN = 2.0;
+    //                                                   middle y             confirmed
+    public static final Spot PARK_A = parkSpot("park A", 95.1,                false);
+    public static final Spot PARK_B = parkSpot("park B", 114.1,               false);
 
     /** One place on the field, and what the robot does there. */
     public static class Spot {
@@ -81,6 +89,23 @@ public final class AutoField {
             Collections.reverse(back);
             return back;
         }
+    }
+
+    private static Spot parkSpot(String name, double middleY, boolean confirmed, Pose... waypoints) {
+        Pose p = parkPose(middleY);
+        return new Spot(name, p.x(), p.y(), 180, false, confirmed, 0, 0, waypoints);
+    }
+
+    /**
+     * Where Pedro's point (the odometry point) must be to park facing the red wall. Pedro's point may not be the
+     * middle of the robot, so this uses the settings in PathSafety. Measure those again and parking stays right.
+     */
+    static Pose parkPose(double middleY) {
+        double tapeX = FieldConstants.RED_LOADING_ZONE[2];
+        double frontX = tapeX - PARK_INSIDE_IN;                     // facing red, "past the tape" is a smaller x
+        double x = frontX + PathSafety.POINT_TO_FRONT_IN;
+        double y = middleY + PathSafety.POINT_TO_LEFT_IN - PathSafety.ROBOT_WIDTH_IN / 2;   // facing red, left is a smaller y
+        return pose(x, y, 180);
     }
 
     /** A point to drive through. It has no heading: the robot turns evenly from the start to the end of the drive. */

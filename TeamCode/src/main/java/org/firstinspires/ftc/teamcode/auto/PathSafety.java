@@ -147,6 +147,15 @@ public final class PathSafety {
         return null;
     }
 
+    /**
+     * Is any part of the robot inside the loading zone (tape included)? That's all PARK needs (manual 10.5.4).
+     * insideBy: how many inches past the edge it must reach.
+     */
+    public static boolean isInLoadingZone(Pose p, double insideBy) {
+        double[] z = FieldConstants.RED_LOADING_ZONE;
+        return overlaps(corners(p, false), p.heading(), z[0], z[1] + insideBy, z[2] - insideBy, z[3] - insideBy);
+    }
+
     /** The robot's four corners on the field: front left, front right, back right, back left. */
     static double[][] corners(Pose p, boolean armsDown) {
         double extra = armsDown ? FLOWER_ARM_REACH_IN : 0;
@@ -174,12 +183,17 @@ public final class PathSafety {
     private static boolean touchesHive(double[][] robot, double heading, double margin) {
         double x1 = FieldConstants.hiveMinX() - margin, x2 = FieldConstants.hiveMaxX() + margin;
         double y1 = FieldConstants.hiveMinY() - margin, y2 = FieldConstants.hiveMaxY() + margin;
-        double[][] hive = {{x1, y1}, {x2, y1}, {x2, y2}, {x1, y2}};
+        return overlaps(robot, heading, x1, y1, x2, y2);
+    }
+
+    /** Does the robot's outline overlap a box on the field? */
+    private static boolean overlaps(double[][] robot, double heading, double x1, double y1, double x2, double y2) {
+        double[][] box = {{x1, y1}, {x2, y1}, {x2, y2}, {x1, y2}};
 
         double cos = Math.cos(heading), sin = Math.sin(heading);
         double[][] directions = {{1, 0}, {0, 1}, {cos, sin}, {-sin, cos}};
         for (double[] d : directions) {
-            double[] r = range(robot, d), h = range(hive, d);
+            double[] r = range(robot, d), h = range(box, d);
             if (r[1] < h[0] || h[1] < r[0]) return false;   // found a gap
         }
         return true;
