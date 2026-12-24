@@ -12,7 +12,11 @@ import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants.Cell;
  *     camera to see the SAME cell still up before the next one
  *   - the camera sees a tip: stop. The robot has to move to the other side first (see AutoPath).
  *
- * The weight is only a guess (shots can miss). The camera always has the last word.
+ * The weight is only a guess (shots can miss, and real hives vary: some tip at 3 pollen, many at 4). The camera
+ * always has the last word.
+ *
+ * NO CAMERA (it hasn't recognized your hive once since START): see NO_CAMERA_PRELOAD_SHOTS. If the camera worked and
+ * then went blank, that's different: it can't see a hive that's swinging, so the robot waits.
  */
 public class TipGuard {
     // >>> COACH'S ESTIMATE, NOT IN THE MANUAL: CHECK ON A REAL HIVE. The manual only says the hive tips when enough
@@ -34,7 +38,16 @@ public class TipGuard {
     /** How long your partner may be shooting preloads after START. >>> Ask your partner. */
     public static double PARTNER_SHOOTING_SEC = 10.0;
 
+    /**
+     * Without a camera, and if your partner DOESN'T shoot first: fire this many preloads anyway. In real matches the
+     * starting cell often needs 4 pollen. The risk: if it tips at 3, the 4th can hit a hive that's still tipping
+     * (manual 10.5.1). 2 = stop before the 3rd one. If your partner does shoot first, nothing is fired blind.
+     */
+    public static int NO_CAMERA_PRELOAD_SHOTS = 4;
+
     private Cell upCell;
+    private int fired = 0;               // since START
+    private boolean cameraWorks = false;
     private double grams;
     private double lastShotSec = Double.NEGATIVE_INFINITY;
     private boolean partnerFirst;
@@ -50,6 +63,7 @@ public class TipGuard {
 
     /** A pollen left the robot. */
     public void pollenFired(double nowSec) {
+        fired++;
         grams += POLLEN_G;
         lastShotSec = nowSec;
     }
@@ -77,17 +91,24 @@ public class TipGuard {
         return closeToTipping || partnerMayMatter;
     }
 
-    /** May the next pollen be fed now? readingAgeSec = how old the last reading of "same cell still up" is. */
-    public boolean mayFeed(double nowSec, double readingAgeSec) {
+    /**
+     * May the next pollen be fed now?
+     * readingAgeSec = how old the last reading of "same cell still up" is.
+     * cameraWorks = the camera has recognized your hive at least once since START.
+     */
+    public boolean mayFeed(double nowSec, double readingAgeSec, boolean cameraWorks) {
+        this.cameraWorks = cameraWorks;
         if (mustMove) return false;
         if (!oneAtATime(nowSec)) return true;
+        if (!cameraWorks && !partnerFirst) return fired < NO_CAMERA_PRELOAD_SHOTS;
         boolean fresh = readingAgeSec <= FRESH_SEC;
         boolean afterLastShot = nowSec - readingAgeSec >= lastShotSec + TIP_CHECK_SEC;
         return fresh && afterLastShot;
     }
 
     public String status(double nowSec) {
-        return String.format("%s up, about %.0f of %.0f g%s%s", upCell, grams, TIP_THRESHOLD_G,
-                oneAtATime(nowSec) ? ", one at a time" : "", mustMove ? ", TIPPED: move sides" : "");
+        return String.format("%s up, about %.0f of %.0f g%s%s%s", upCell, grams, TIP_THRESHOLD_G,
+                oneAtATime(nowSec) ? ", one at a time" : "", mustMove ? ", TIPPED: move sides" : "",
+                cameraWorks ? "" : ", camera hasn't seen the hive");
     }
 }

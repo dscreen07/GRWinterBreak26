@@ -115,7 +115,7 @@ public class AutoPath extends LinearOpMode {
     /** After a pickup: longest wait for the turret to aim, and longest time for aiming + shooting together. */
     public static double CYCLE_AIM_LIMIT_SEC = 1.5;
     public static double CYCLE_SHOOT_LIMIT_SEC = 8.0;
-    /** Longest wait for the camera to confirm the cell is still up. After this, stop shooting: never guess. */
+    /** Longest wait for the camera to confirm the cell is still up. After this, stop shooting. */
     public static double CAMERA_WAIT_SEC = 3.0;
 
     // ======================= TURRET SETTINGS =======================
@@ -321,7 +321,7 @@ public class AutoPath extends LinearOpMode {
 
         // The picture itself can be a little old, so add that to the reading's age.
         long ageMs = hives.confirmedAgoMs(hive, System.currentTimeMillis()) + VisionRelocalizer.MAX_STALENESS_MS;
-        boolean mayFeed = tipGuard.mayFeed(now, ageMs / 1000.0);
+        boolean mayFeed = tipGuard.mayFeed(now, ageMs / 1000.0, hives.everSeen(hive));
         scoring.setFeeding(mayFeed, tipGuard.oneAtATime(now));
         if (mayFeed || scoring.isDoneShooting()) cameraWait.reset();
     }
