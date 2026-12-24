@@ -17,6 +17,9 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.firstinspires.ftc.teamcode.auto.AutoField;
 import org.firstinspires.ftc.teamcode.auto.AutoField.Spot;
 import org.firstinspires.ftc.teamcode.auto.AutoScoring;
@@ -46,7 +49,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *
  * WHERE TO CHANGE THINGS:
  *   the order               autoRoutine(), just below the settings
- *   spots and cycle times   auto/AutoField.java
+ *   spots, waypoints, times auto/AutoField.java
  *   the time budget         "TIME BUDGET" below
  *   robot size, safe zones  auto/PathSafety.java
  *   pollen sensors          auto/PollenSensors.java
@@ -147,7 +150,7 @@ public class AutoPath extends LinearOpMode {
                         // No shooting spot yet: just drive to the garden with the intake on.
                         sequential(
                                 instant(() -> scoring.startIntake()),
-                                driveTo(AutoField.GARDEN))),
+                                driveTo(AutoField.GARDEN, AutoField.GARDEN.waypoints))),
                 instant(() -> {
                     scoring.stopAll();
                     step = "Done";
@@ -197,7 +200,7 @@ public class AutoPath extends LinearOpMode {
                         conditional(() -> scoring.mayHavePollen(),
                                 sequential(
                                         instant(() -> scoring.spinUpFar()),   // early, so it's ready on arrival
-                                        driveTo(AutoField.SHOOTING_SPOT),
+                                        driveTo(AutoField.SHOOTING_SPOT, spot.waypointsBack()),
                                         conditional(() -> isAt(AutoField.SHOOTING_SPOT),
                                                 shootUntilEmpty(PollenSensors.CAPACITY, true,
                                                         CYCLE_AIM_LIMIT_SEC, CYCLE_SHOOT_LIMIT_SEC),
@@ -212,7 +215,7 @@ public class AutoPath extends LinearOpMode {
     private Command pickupAt(Spot spot) {
         return sequential(
                 instant(() -> scoring.startIntake()),
-                driveTo(spot),
+                driveTo(spot, spot.waypoints),
                 conditional(() -> isAt(spot) && !scoring.isFull(),
                         sequential(
                                 instant(() -> {
@@ -264,12 +267,12 @@ public class AutoPath extends LinearOpMode {
     }
 
     /**
-     * Drive in a straight line from where the robot is NOW, turning evenly on the way.
+     * Drive from where the robot is NOW, through the waypoints (if there are any), turning evenly on the way.
      * The path is checked first. If it's unsafe, the robot stays where it is.
      */
-    private Command driveTo(Spot spot) {
+    private Command driveTo(Spot spot, List<Pose> waypoints) {
         return lazy(() -> {
-            Path path = lineTo(follower.pose(), spot);
+            Path path = pathTo(follower.pose(), waypoints, spot);
             String problem = PathSafety.check("to " + spot.name, path, PATH_ALLIANCE, false);
             if (problem != null) return note("NOT DRIVING, UNSAFE: " + problem);
 
@@ -295,34 +298,44 @@ public class AutoPath extends LinearOpMode {
 
     /** Should this cycle run? If not, note the reason for the Driver Hub. */
     private boolean canRun(Spot spot) {
+        String problem = problemWith(spot, follower.pose());
         String reason = null;
         if (!spot.confirmed) reason = "not confirmed";
-        else if (problemWith(spot) != null) reason = "UNSAFE";
+        else if (problem != null) reason = "UNSAFE, " + problem;
         else if (!turretKnowsAngle()) reason = "the turret isn't homed";
         else if (!enoughTimeFor(spot)) reason = String.format("only %.1f s left", timeLeft());
         if (reason != null) notes += spot.name + " skipped: " + reason + "\n";
         return reason == null;
     }
 
-    /** Checks every drive a spot needs, both ways. Returns null if they're all safe. Only math: nothing moves. */
-    private String problemWith(Spot spot) {
-        String problem = PathSafety.check("start to " + spot.name, lineTo(AutoField.START, spot), PATH_ALLIANCE, false);
+    /**
+     * Checks every drive a spot needs: there from "from", back to the shooting spot, and there again from the
+     * shooting spot. Returns null if they're all safe. Only math: nothing moves.
+     */
+    private String problemWith(Spot spot, Pose from) {
+        String problem = PathSafety.check("to " + spot.name, pathTo(from, spot.waypoints, spot), PATH_ALLIANCE, false);
         if (problem == null && spot.armDown) {
             problem = PathSafety.problemAt(spot.pose, PATH_ALLIANCE, true, PathSafety.PATH_MARGIN_IN);
             if (problem != null) problem = spot.name + " with the arm down, " + problem;
         }
         if (problem == null && AutoField.SHOOTING_SPOT.confirmed) {
             Spot shooting = AutoField.SHOOTING_SPOT;
-            problem = PathSafety.check(spot.name + " to " + shooting.name, lineTo(spot.pose, shooting), PATH_ALLIANCE, false);
+            problem = PathSafety.check(spot.name + " to " + shooting.name, 
+                    pathTo(spot.pose, spot.waypointsBack(), shooting), PATH_ALLIANCE, false);
             if (problem == null) {
-                problem = PathSafety.check(shooting.name + " to " + spot.name, lineTo(shooting.pose, spot), PATH_ALLIANCE, false);
+                problem = PathSafety.check(shooting.name + " to " + spot.name, 
+                        pathTo(shooting.pose, spot.waypoints, spot), PATH_ALLIANCE, false);
             }
         }
         return problem;
     }
 
-    private static Path lineTo(Pose from, Spot spot) {
-        return Paths.line(from, spot.pose).linear(from, spot.pose);
+    /** A smooth path through every waypoint, or a straight line if there are none. The robot turns evenly. */
+    private static Path pathTo(Pose from, List<Pose> waypoints, Spot spot) {
+        List<Pose> points = new ArrayList<>(waypoints);
+        points.add(0, from);
+        points.add(spot.pose);
+        return Paths.through(points.toArray(new Pose[0])).linear(from, spot.pose);
     }
 
     private boolean isAt(Spot spot) {
@@ -438,11 +451,12 @@ public class AutoPath extends LinearOpMode {
     private String checkSpots() {
         StringBuilder report = new StringBuilder("SPOTS\n");
         for (Spot spot : new Spot[]{AutoField.GARDEN, AutoField.FLOWER_1, AutoField.FLOWER_2}) {
-            String problem = problemWith(spot);
+            String problem = problemWith(spot, AutoField.START);
             report.append("  ").append(spot.name).append(": ")
                     .append(!spot.confirmed ? "not confirmed" : problem == null ? "ready" : "UNSAFE: " + problem)
                     .append("\n");
-            String wall = PathSafety.wallWarning("start to " + spot.name, lineTo(AutoField.START, spot), spot.armDown);
+            String wall = PathSafety.wallWarning("to " + spot.name,
+                    pathTo(AutoField.START, spot.waypoints, spot), spot.armDown);
             if (spot.confirmed && wall != null) report.append("  WALL WARNING: ").append(wall).append("\n");
         }
         if (!AutoField.SHOOTING_SPOT.confirmed) {

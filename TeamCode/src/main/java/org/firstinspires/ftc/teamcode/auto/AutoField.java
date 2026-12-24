@@ -2,11 +2,29 @@ package org.firstinspires.ftc.teamcode.auto;
 
 import com.pedropathing.math.Pose;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Every place Auto drives to, for the RED alliance. Change spots and their times HERE.
  *
  * x and y are inches, heading is degrees (0 = facing blue, 90 = facing the far side, 180 = facing red).
  * A spot is only used when "confirmed" is true. Leave it false until the real position is drawn and checked.
+ *
+ * WAYPOINTS: points the robot drives THROUGH on the way to a spot, for example to go around the hive.
+ * Without any, it drives in a straight line. To copy a path from the Pedro Visualizer:
+ *   1. Draw the drive from the SHOOTING SPOT to the spot, as straight lines joined end to end.
+ *      Put each corner where the robot should pass.
+ *   2. Write each corner's x and y as via(x, y), in driving order, after the spot's cycleSec:
+ *        new Spot("flower 2", 20, 100, 180, true, false, 2.0, 12, via(25, 35), via(20, 70));
+ *      The shooting spot and the spot itself are NOT waypoints.
+ *   3. Don't copy "control points" from a curved line: the robot doesn't pass through those.
+ *   4. Look at Auto's INIT screen: the spot must say "ready", not UNSAFE.
+ * The robot rounds the corners into one smooth curve, so it won't match your lines exactly. The safety check
+ * uses the real curve. Use as few waypoints as you can (1 to 3): many of them can make the curve swing wide.
+ * On the way back, the robot uses the same waypoints in reverse.
  */
 public final class AutoField {
     private AutoField() {}
@@ -37,17 +55,29 @@ public final class AutoField {
         public final boolean confirmed;   // is this the real position?
         public final double pickupSec;    // longest time to wait for pollen here
         public final double cycleSec;     // time for the whole cycle
+        public final List<Pose> waypoints;   // on the way there, in order (usually empty)
 
         Spot(String name, double x, double y, double headingDeg, boolean armDown, boolean confirmed,
-             double pickupSec, double cycleSec) {
+             double pickupSec, double cycleSec, Pose... waypoints) {
             this.name = name;
             this.pose = pose(x, y, headingDeg);
             this.armDown = armDown;
             this.confirmed = confirmed;
             this.pickupSec = pickupSec;
             this.cycleSec = cycleSec;
+            this.waypoints = Arrays.asList(waypoints);
+        }
+
+        /** The same waypoints in reverse, for driving back. */
+        public List<Pose> waypointsBack() {
+            List<Pose> back = new ArrayList<>(waypoints);
+            Collections.reverse(back);
+            return back;
         }
     }
+
+    /** A point to drive through. It has no heading: the robot turns evenly from the start to the end of the drive. */
+    private static Pose via(double x, double y) { return new Pose(x, y); }
 
     private static Pose pose(double x, double y, double headingDeg) {
         return new Pose(x, y, Math.toRadians(headingDeg));
