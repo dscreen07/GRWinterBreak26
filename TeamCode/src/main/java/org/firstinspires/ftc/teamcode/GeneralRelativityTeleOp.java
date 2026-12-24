@@ -6,6 +6,8 @@ import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
+import org.firstinspires.ftc.teamcode.auto.PollenCounter;
+import org.firstinspires.ftc.teamcode.auto.PollenSensors;
 import org.firstinspires.ftc.teamcode.biobuzz.AimTestTeleOp;
 import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants;
 import org.firstinspires.ftc.teamcode.biobuzz.FieldConstants.Cell;
@@ -19,6 +21,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.shooter.Intake;
 import org.firstinspires.ftc.teamcode.shooter.Shooter;
 import org.firstinspires.ftc.teamcode.shooter.ShooterConstants;
+import org.firstinspires.ftc.teamcode.shooter.ShotCounter;
 import org.firstinspires.ftc.teamcode.shooter.Transfer;
 
 /**
@@ -39,14 +42,16 @@ import org.firstinspires.ftc.teamcode.shooter.Transfer;
  *   R3 (press right stick)   slow mode on / off
  *
  * Scoring (the turret aims by itself):
- *   left trigger    intake in (hold)
+ *   left trigger    intake in (hold) - stops by itself at 4 pollen (rule G407), with one long rumble
  *   right trigger   SHOOT (hold) - feeds only when the wheel is at speed AND the turret is on target
+ *                   Shoots whatever is loaded, 1 to 4. It never waits for 4 pollen.
  *   right bumper    transfer forward (hold) - waits for the wheel, but NOT the turret (backup if
  *                   the turret has a problem)
- *   left bumper     transfer reverse (hold)
+ *   left bumper     transfer AND intake reverse (hold) - always works, even at 4 pollen
  *   A               shooter on / off
  *   dpad up         FAR target
  *   dpad down       NEAR target
+ *   dpad right      4-pollen limit off / on (use it if a pollen sensor fails)
  *   The gamepad rumbles once each time the shooter AND turret become ready.
  *
  * HIVE (if the Limelight hasn't seen which cell is up):
@@ -56,7 +61,7 @@ import org.firstinspires.ftc.teamcode.shooter.Transfer;
  * Flower:
  *   L3 (press left stick)    flower arm down (deployed) / up (stowed)
  *
- * FREE BUTTONS you can still use: dpad left, dpad right, start (options).
+ * FREE BUTTONS you can still use: dpad left, start (options).
  *
  * ============================== WHERE THE ROBOT STARTS ==============================
  *   After Auto: TeleOp continues from where Auto ended (position, alliance, turret zero).
@@ -70,7 +75,7 @@ import org.firstinspires.ftc.teamcode.shooter.Transfer;
  *               b. update the shooter FIRST (it refreshes sensor readings for the loop)
  *               c. drive, odometry, Limelight
  *               d. turret aim
- *               e. intake + transfer + flower
+ *               e. intake (with the 4-pollen limit) + transfer + flower
  *               f. telemetry
  *   3. STOP   - turn everything off.
  *
@@ -113,6 +118,9 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
         Shooter shooter = new Shooter(hardwareMap);
         Intake intake = new Intake(hardwareMap);
         Transfer transfer = new Transfer(hardwareMap);
+        ShotCounter shots = new ShotCounter();           // notices each shot
+        PollenSensors sensors = new PollenSensors(hardwareMap);
+        PollenCounter pollen = new PollenCounter(sensors);   // the same 4-pollen counting as Auto
         FlowerArm flower = new FlowerArm(hardwareMap);   // starts STOWED (up) at Start
 
         // Turret: keeps its zero from Auto. Without Auto, it homes right after START,
@@ -130,12 +138,15 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
         // Settings that change while driving.
         boolean shooterOn = false;
         boolean far = true;
+        boolean limitOn = true;       // the 4-pollen limit: D-pad right turns it off if a sensor fails
+        double lastWheelTarget = 0;
 
         // "last" values remember if a button was already held last loop.
         // That lets one press = one toggle, instead of toggling 50 times a second.
         // >>> FOR A NEW TOGGLE BUTTON, add a "last" value here (example: boolean lastDpadLeft = false;)
-        boolean lastA = false, lastL3 = false, lastXInit = false;
+        boolean lastA = false, lastL3 = false, lastXInit = false, lastDpadRight = false;
         boolean wasReady = false;
+        boolean wasFull = false;
         boolean wasFieldCentric = drive.isFieldCentric();
 
         // ---- Waiting for Start: pick the alliance with X. Only buttons and the camera are read. ----
@@ -168,6 +179,11 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
         if (Double.isNaN(forwardDeg)) drive.resetFieldForward();
         else drive.setFieldForward(Math.toRadians(forwardDeg));
 
+        // How much pollen did Auto leave in the robot? (This only reads the sensors.)
+        shooter.readOnly();
+        sensors.update();
+        pollen.countFromSensors();
+
         // ======================= 2. LOOP =======================
         while (opModeIsActive()) {
             long now = System.currentTimeMillis();
@@ -177,7 +193,12 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
             // (Y, back and R3 are read inside drive.update.)
             if (gamepad1.a && !lastA) shooterOn = !shooterOn;
             if (gamepad1.left_stick_button && !lastL3) flower.toggle();   // L3
+            if (gamepad1.dpad_right && !lastDpadRight && sensors.working()) {
+                limitOn = !limitOn;
+                pollen.countFromSensors();   // pollen may have come in while nobody was counting
+            }
             lastA = gamepad1.a;
+            lastDpadRight = gamepad1.dpad_right;
             lastL3 = gamepad1.left_stick_button;
 
             // Hold-type buttons (do something every loop while held) don't need a "last" value.
@@ -192,8 +213,14 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
 
             // ---- b. Shooter: MUST update first (it refreshes sensor readings for this loop) ----
             double target = far ? ShooterConstants.TARGET_FAR : ShooterConstants.TARGET_NEAR;
-            shooter.setTargetTps(shooterOn ? target : 0);
+            double wheelTarget = shooterOn ? target : 0;
+            shooter.setTargetTps(wheelTarget);
             shooter.update();
+            sensors.update();
+            // A new target also makes the wheel "too slow" for a moment. That isn't a shot.
+            if (wheelTarget != lastWheelTarget) shots.reset();
+            lastWheelTarget = wheelTarget;
+            boolean shotLeft = shots.shotJustLeft(shooter);
 
             // ---- c. Drive (through Pedro), odometry, Limelight ----
             drive.update(gamepad1);            // BEFORE follower.update()
@@ -212,12 +239,30 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
                     && Math.abs(turret.aimErrorDeg()) < AIM_TOLERANCE_DEG;
 
             // ---- e. Intake + transfer + flower ----
-            boolean intaking = gamepad1.left_trigger > 0.5;
-            if (intaking) intake.in();
+            boolean wantIntake = gamepad1.left_trigger > 0.5;
+            boolean reversing = gamepad1.left_bumper;   // always works, even at 4 pollen
+
+            // Never hold more than 4 pollen (rule G407). Without working sensors there's no limit: count yourself.
+            boolean limiting = limitOn && sensors.working();
+            if (limiting) {
+                if (shotLeft) pollen.pollenShot();
+                pollen.checkMissedShot(transfer.getState() == Transfer.State.FEEDING);
+                if (reversing) pollen.countFromSensors();   // pollen may be leaving
+                else pollen.setWanted(wantIntake);
+                pollen.update();
+            }
+            boolean full = limiting && pollen.isFull();
+            if (full && !wasFull) gamepad1.rumble(600);     // long rumble: stop collecting
+            wasFull = full;
+
+            boolean intaking = wantIntake && !reversing && (!limiting || pollen.mayIntake());
+            boolean pushingOut = limiting && pollen.isPushingOut();   // in case a 5th got in behind the 4th
+            if (reversing || pushingOut) intake.reverse();
+            else if (intaking) intake.in();
             else intake.stop();
             intake.update();
 
-            transfer.requestReverse(gamepad1.left_bumper);
+            transfer.requestReverse(reversing);
             transfer.requestManualForward(gamepad1.right_bumper);
             transfer.requestFeed(shooterOn && gamepad1.right_trigger > 0.5 && turretReady);
             transfer.update(shooter, intaking);
@@ -247,6 +292,12 @@ public class GeneralRelativityTeleOp extends LinearOpMode {
             telemetry.addData("Battery", "%.2f V", shooter.getBatteryVolts());
             telemetry.addData("Intake", intake.getMode());
             telemetry.addData("Transfer", transfer.getState());
+            telemetry.addData("4-pollen limit", !sensors.working() ? "OFF: sensors not installed, count yourself"
+                    : !limitOn ? "OFF (D-pad right = on), count yourself"
+                    : full ? "ON: 4 HELD, stop collecting" : "ON, room for more");
+            if (sensors.looksWrong(wantIntake, full)) {
+                telemetry.addLine("CHECK THE POLLEN SENSORS: B sees pollen but A doesn't. D-pad right = limit off");
+            }
             telemetry.addData("Flower", flower.isDeployed() ? "DOWN (deployed)" : "up (stowed)");
             telemetry.addData("Limelight", "tags %d, %s", vision.lastTagsUsed, vision.lastReject);
             // >>> ADD TELEMETRY FOR NEW MECHANISMS HERE

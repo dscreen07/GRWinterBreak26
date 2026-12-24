@@ -31,12 +31,17 @@ public class PollenSensors {
      */
     public static double FULL_CONFIRM_SEC = 0.25;
 
+    /** TeleOp: B blocked while A is clear for this long, with the intake on = something's wrong. See looksWrong(). */
+    public static double SENSOR_ODD_SEC = 1.0;
+
     /** The most pollen the robot may hold (rule G407). */
     public static final int CAPACITY = 4;
 
     private DigitalChannel a, b;   // stay null until the sensors are installed
     private final Debounce spotA = new Debounce(), spotB = new Debounce();
     private boolean trusted = true;
+    private boolean odd = false, wasAsked = false;
+    private final ElapsedTime oddTimer = new ElapsedTime();
 
     public PollenSensors(HardwareMap hardwareMap) {
         if (!SENSORS_INSTALLED) return;
@@ -70,6 +75,22 @@ public class PollenSensors {
 
     /** B is blocked: a pollen is at the fourth spot, or just passing it on the way in. */
     public boolean isBBlocked() { return spotB.blocked; }
+
+    /**
+     * Call every loop. Pollen wait in a line, so the first spot (A) fills up before the last one (B). So A clear while
+     * B is blocked, or while 4 are counted, can only be normal for a moment (a pollen rolling in, or a gap after a
+     * shot). If the intake is pushing and it stays that way, a sensor is probably loose or dirty, or a pollen is stuck.
+     */
+    public boolean looksWrong(boolean intakeWanted, boolean fourCounted) {
+        boolean impossible = working() && !spotA.blocked && (spotB.blocked || fourCounted);
+        if (!impossible) odd = false;
+        // With the intake off, nothing pushes the line forward, so a gap at A is normal: don't time it.
+        if (!impossible || (!intakeWanted && !odd)) oddTimer.reset();
+        else if (oddTimer.seconds() >= SENSOR_ODD_SEC) odd = true;
+        if (!wasAsked) oddTimer.reset();   // first loop: time spent in INIT doesn't count
+        wasAsked = true;
+        return odd;
+    }
 
     /** For the Driver Hub. */
     public String status() {
