@@ -173,7 +173,9 @@ Explained simply, for judges. Rule numbers are from the competition manual (TU14
   that's the only allowed way to tip the hive (G417).
 - **Tipping.** Shooting at a cell that's going down can stop the tip (10.5.1). So the robot adds up the weight in the
   cell. Close to a tip, or when the partner may be shooting too, it shoots one pollen and waits until the camera shows
-  that the same cell is still up. If the camera can't tell, it stops shooting instead of guessing.
+  that the same cell is still up. That works whether a hive tips at 3 pollen or at 4. If the camera goes blank, it stops
+  shooting, because a swinging hive looks blank too. If the camera never worked and the partner isn't shooting first, it
+  fires all 4 preloads, because most hives need them.
 - **Changing sides.** After a tip, the other cell is up, on the other side of the hive. If there's time, the robot drives
   around the hive and shoots the rest from there. If not, it keeps the pollen and parks.
 - **Parking and the detour.** Any part of the robot inside the loading zone counts (10.5.4), so it only drives in a little
@@ -195,9 +197,14 @@ Rule numbers are from the competition manual (TU14). **Not tested on the robot y
 - **Weights: COACH'S ESTIMATE, NOT IN THE MANUAL: CHECK ON A REAL HIVE.** The manual only says the hive tips when
   enough is launched. The settings are in `auto/TipGuard`: tips at 195 g, pollen 25 g, nectar 40 g. By this estimate an
   empty cell tips with 8 pollen or 5 nectar, and the starting cell with 3 more pollen (3 nectar + 3 pollen).
+- **Coach's observation from real matches (2026-12-23):** the starting cell often needs **4** pollen, not 3. Real hives
+  vary. With the camera, both work: the robot checks after the 3rd pollen, and fires the 4th only if the cell is still up.
 - **The starting UP cell has 3 nectar in it** (this one IS in the manual, 10.3.1).
 - **Near a tip, or while the partner may be shooting:** one pollen at a time. The next one waits for a new camera
   reading that shows the same cell still up. No reading for 3 s: stop shooting and keep the pollen.
+- **No camera** (it hasn't recognized your hive once since START): with partner NO, fire `NO_CAMERA_PRELOAD_SHOTS` (4)
+  preloads. The risk: if the hive tips at 3, the 4th can hit it while it's still tipping (10.5.1). With partner YES,
+  nothing is fired blind.
 - **After a tip:** stop, set the estimate to 0, and drive to the shooting spot on the other side if there's time.
 - **Partner:** press Y during INIT for "partner shoots preloads first: yes / no". It starts on YES, the careful choice.
 - **At most 4 pollen or nectar in the robot (G407).** `AutoScoring` counts pollen at sensor B. At the 4th it stops the
@@ -214,7 +221,7 @@ Rule numbers are from the competition manual (TU14). **Not tested on the robot y
   `PathSafety`, so they stay right when those are measured again. From the start, a straight drive there crosses the
   hive zone, so the park spots need waypoints.
 
-Until the camera is measured on v2, it may not see the cell, and then Auto holds shots back.
+Until the camera is measured on v2, it may not see the cell. Then the "no camera" rule above decides.
 
 ## Pre-match checklist
 
@@ -266,8 +273,8 @@ park spot. Merge after both.
 
 ### Stage 1: minimum Auto
 
-The goal: shoot preloads and tip the hive, leave the wall, and park in one spot. By the coach's estimate, 3 preloads
-tip the hive. The 4th stays in the robot. The pollen sensors aren't needed yet.
+The goal: shoot preloads and tip the hive, leave the wall, and park in one spot. Most hives need all 4 preloads. If one
+tips at 3, the 4th stays in the robot. The pollen sensors aren't needed yet.
 
 **Turret** (Auto doesn't shoot without it)
 
@@ -297,7 +304,7 @@ tip the hive. The 4th stays in the robot. The pollen sensors aren't needed yet.
     `NO_SHOT_TIMEOUT_SEC` and `ONE_FEED_LIMIT_SEC`: longer than a normal gap between shots.
 12. Camera numbers in `VisionRelocalizer` (turret guide Part C): `CAM_FWD_IN`, `CAM_LEFT_IN`, `CAM_UP_IN`, `CAM_YAW_DEG`,
     `CAM_PITCH_DEG`. From the starting spot, the screen must show the right cell up. Tip the hive by hand: it must change.
-    Without this, Auto stops after 2 shots (or 0 with partner YES), so the hive doesn't tip.
+    Without the camera, Auto fires all 4 blind with partner NO, and doesn't shoot at all with partner YES.
 
 **On a real field: measure**
 
@@ -305,8 +312,9 @@ tip the hive. The 4th stays in the robot. The pollen sensors aren't needed yet.
     (`RED_LOADING_ZONE`). Check that blue's loading zone is red's after half a turn.
 14. Check the starting spot (`RED_START`) for red and for blue. The robot must touch the wall and stay on its own side
     (G304). Shoot 4 from there: they must go in. If not, move the spot or change the flywheel target.
-15. Hive: how many pollen tip an empty cell, and the starting cell? Weigh a pollen and a nectar. Set
-    `TIP_THRESHOLD_G`, `POLLEN_G`, `NECTAR_G`. `TIP_CHECK_SEC`: film from the pollen leaving the robot until the hive moves,
+15. Hive: **count how many pollen tip a real hive's starting cell (3 nectar in it), 5 times, on as many fields as
+    possible.** Write down every count, not just the average. Also count for an empty cell, and weigh a pollen and a
+    nectar. Set `TIP_THRESHOLD_G`, `POLLEN_G`, `NECTAR_G` so the starting cell's predicted tip is the LOWEST count you saw. `TIP_CHECK_SEC`: film from the pollen leaving the robot until the hive moves,
     and use the slowest.
 
 **Set up `AutoField`** (red only)
@@ -324,7 +332,7 @@ tip the hive. The 4th stays in the robot. The pollen sensors aren't needed yet.
 21. **Park A must end clearly over the loading zone tape:** look straight down at the front edge. It should be about 2 in
     past the tape, and never less than 1 in. Do it 5 times for red and 5 for blue.
 22. Time these 5 times and use the slowest: `PARK_SEC`, `DRIVE_TIME_LIMIT_SEC`, `PRELOAD_TIME_LIMIT_SEC`.
-23. Tip the hive with preloads: shooting pauses, and the robot keeps the 4th. Try partner YES and NO. Ask your partner
+23. Tip the hive with preloads: shooting pauses after the 3rd. Still up: it fires the 4th. Tipped: it keeps the 4th. Try partner YES and NO. Ask your partner
     how long they shoot, and set `PARTNER_SHOOTING_SEC`.
 24. Run the whole Auto 5 times as red and 5 as blue. It must finish before 30 seconds, and nothing may move after Auto
     ends (G403).
