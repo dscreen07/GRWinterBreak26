@@ -151,21 +151,39 @@ Tested with a simulated turret only. **Not tested on the robot yet.**
 - **Re-zeroing:** only on passes in the homing direction, slower than `MAX_REZERO_SPEED_DEG_S`. Homing
   itself isn't held to that speed limit. A correction over 12° means POSITION LOST: the turret stops.
 - **Auto to TeleOp:** the zero carries over. Auto and the test OpModes call `forgetHome()` to home fresh.
-- **Auto:** waits up to `HOMING_TIME_LIMIT_SEC` + 1.5 s for the turret. If it isn't homed, Auto skips the
-  preloads and still drives path1.
+- **Auto:** waits up to `HOMING_TIME_LIMIT_SEC` + 1.5 s for the turret. If it isn't homed, Auto doesn't
+  shoot at all, but it still parks.
 - `HOMING_POWER` changes where the switch triggers: trim `HOME_ANGLE` again after any change.
 
-### Turret: test on the robot, in this order
+The turret tests are steps 1 to 7 of "Before auto-cycles can merge into main".
 
-1. `TurretMotorCalibration`, turning by hand: find the switch's channel, check `HOME_ACTIVE_LOW` and
-   `REVERSED`, and check that the switch zone is under `MAX_ZONE_DEG` (30°).
-2. Same OpMode: measure `GEAR_RATIO`, enter it, then set `GEAR_RATIO_CONFIRMED = true`.
-3. Time one full turn at `HOMING_POWER`: set `HOMING_TIME_LIMIT_SEC` to that plus a margin.
-4. Unplug the switch: homing must stop at the time limit.
-5. Measure `HOME_ANGLE`, `TURRET_OFF_X/Y` and the gains (turret guide). Then +170° to −170° must move
-   20°, and several full turns must not show POSITION LOST.
-6. With the hive behind the robot, drive slowly side to side: the turret doesn't jerk back and forth.
-7. Pass the switch both ways many times: "last correction" stays under 1 degree.
+## Auto: how it decides
+
+Explained simply, for judges. Rule numbers are from the competition manual (TU14).
+
+- **The order.** Shoot the 4 preloads, then do pickup cycles (garden, flower 1, flower 2), then park. A cycle is: drive
+  there, pick up, drive back, shoot. If a cycle can't run, Auto skips it and tries the next one.
+- **The time budget.** Auto lasts 30 seconds. Before each cycle, the robot asks: "Can I finish this whole cycle and
+  still park, with 2 seconds to spare?" If not, it skips it. A half-finished cycle scores nothing and could cost the park.
+- **Is the robot full or empty?** Two light beams watch the pollen. Beam A is next to the transfer: when it stays clear,
+  the robot is empty, so it stops shooting instead of wasting time. Beam B is near the intake and counts pollen coming
+  in. At the 4th, the intake stops, then runs backward for a moment in case a 5th got in, because a robot may hold only
+  4 (G407). If a beam looks broken at the start, Auto uses timing instead.
+- **Which cell is up?** The camera reads the tags under the hive. The turret always aims at the cell that's up, because
+  that's the only allowed way to tip the hive (G417).
+- **Tipping.** Shooting at a cell that's going down can stop the tip (10.5.1). So the robot adds up the weight in the
+  cell. Close to a tip, or when the partner may be shooting too, it shoots one pollen and waits until the camera shows
+  that the same cell is still up. If the camera can't tell, it stops shooting instead of guessing.
+- **Changing sides.** After a tip, the other cell is up, on the other side of the hive. If there's time, the robot drives
+  around the hive and shoots the rest from there. If not, it keeps the pollen and parks.
+- **Parking and the detour.** Any part of the robot inside the loading zone counts (10.5.4), so it only drives in a little
+  way. If something blocks it, it backs off and tries the other park spot once. If that's not safe, or there's no time,
+  it stays put.
+- **Safety checks.** Before every drive, the robot checks the whole path: would any part of it touch the hive (G417) or
+  cross the middle of the field (G402)? If so, it doesn't drive. If it gets bumped too close while driving, it stops,
+  then parks only if there's a safe way. It never drives under the hive, so falling pollen can't land in it (G409).
+- **Red and blue.** Only the red route is drawn by hand. The field looks the same after half a turn, so the code turns the red
+  route around to make the blue one, then checks it again.
 
 ## Auto: tipping and parking
 
@@ -196,11 +214,7 @@ Rule numbers are from the competition manual (TU14). **Not tested on the robot y
   `PathSafety`, so they stay right when those are measured again. From the start, a straight drive there crosses the
   hive zone, so the park spots need waypoints.
 
-Measure on v2: `POLLEN_PASS_SEC` (one pollen rolling past B; if unsure, go shorter) and `PUSH_OUT_SEC` (pushes out a 5th,
-keeps the 4th).
-
-Measure on a real hive: the weights, and `TIP_CHECK_SEC` (a pollen leaving the robot until the hive visibly moves;
-use the slowest). Until the camera is measured on v2, it may not see the cell, and then Auto holds shots back.
+Until the camera is measured on v2, it may not see the cell, and then Auto holds shots back.
 
 ## Pre-match checklist
 
@@ -241,6 +255,89 @@ the center, and Visualizer drawings match the real robot. After that:
 - Measure everything else from the center too: `POINT_TO_FRONT_IN` and `POINT_TO_LEFT_IN` (they become half the
   length and half the width), `TURRET_OFF_X/Y`, and the camera position in `VisionRelocalizer`.
 - Re-check every path end against the WALL WARNING on Auto's INIT screen.
+
+## Before auto-cycles can merge into main
+
+Do these in order: later steps depend on earlier ones. `auto-cycles` already contains `infinite-turret`, so this
+merge brings in both. Everything here is either a guess or a v1 number until it's checked.
+
+**A. Turret** (Auto doesn't shoot without it)
+
+1. `TurretMotorCalibration`, turning by hand: find the switch's channel, check `HOME_ACTIVE_LOW` and
+   `REVERSED`, and check that the switch zone is under `MAX_ZONE_DEG` (30°).
+2. Same OpMode: measure `GEAR_RATIO`, enter it, then set `GEAR_RATIO_CONFIRMED = true`.
+3. Time one full turn at `HOMING_POWER`: set `HOMING_TIME_LIMIT_SEC` to that plus a margin.
+4. Unplug the switch: homing must stop at the time limit.
+5. Measure `HOME_ANGLE`, `TURRET_OFF_X/Y` and the gains (turret guide). Then +170° to −170° must move
+   20°, and several full turns must not show POSITION LOST. (`TURRET_OFF_X/Y` is measured from the odometry point, so
+   if step 8 changes that point, measure them after step 8.)
+6. With the hive behind the robot, drive slowly side to side: the turret doesn't jerk back and forth.
+7. Pass the switch both ways many times: "last correction" stays under 1 degree.
+
+**B. Driving and robot size**
+
+8. Pinpoint pod offsets, from the robot's center (`pedro/Constants`), then run the Pedro tuning again: v2 weighs
+   something different from v1.
+9. `ROBOT_WIDTH_IN`, `ROBOT_LENGTH_IN`, `ROBOT_HEIGHT_IN`, `POINT_TO_FRONT_IN`, `POINT_TO_LEFT_IN` and
+   `FLOWER_ARM_REACH_IN` (`PathSafety`). Taller than 13 in? Check the hive zone again before driving near it.
+10. The wall readings in "Why does `path1` end 2.1 in past the red wall?". Then fix the garden spot, so INIT shows no
+    WALL WARNING.
+
+**C. Intake and pollen sensors**
+
+11. Mount beams A and B, check their names and `A_ACTIVE_LOW` / `B_ACTIVE_LOW` by blocking each one by hand, then set
+    `SENSORS_INSTALLED = true`.
+12. Film the intake in slow motion. `POLLEN_PASS_SEC`: how long one pollen blocks B (if unsure, go shorter).
+    `EMPTY_CONFIRM_SEC`: longer than the last pollen takes from A to the flywheel. `PUSH_OUT_SEC`: pushes out a 5th, keeps
+    the 4th. Also check `DEBOUNCE_SEC` and `FULL_CONFIRM_SEC`. Then feed 6 as fast as you can: it must end with 4 or fewer.
+13. `JAM_CURRENT_AMPS`: run "Intake: Current + Direction Check" (steps at the top of `IntakeCurrentCheck`). It stays 0
+    (off) until then. After setting it, do 10 normal pickups: the intake must not reverse by itself.
+14. Flower arm: check `STOWED` and `DEPLOYED`, and time `ARM_UP_SEC`.
+
+**D. Shooter and camera**
+
+15. Shoot 4 with the new turret: the wheel gets READY, and "Shots fired" shows 4 (`SHOT_DIP_TPS`). Also check
+    `NO_SHOT_TIMEOUT_SEC` and `ONE_FEED_LIMIT_SEC`: longer than a normal gap between shots.
+16. Camera numbers in `VisionRelocalizer` (turret guide Part C): `CAM_FWD_IN`, `CAM_LEFT_IN`, `CAM_UP_IN`, `CAM_YAW_DEG`,
+    `CAM_PITCH_DEG`. From each shooting spot, the screen must show the right cell up. Tip the hive by hand: it must change.
+
+**E. On a real field: measure**
+
+17. Tape-measure the field size and center (`OFFSET_X/Y`), the hive frame, and both loading zones
+    (`RED_LOADING_ZONE`). Check that blue's garden, flowers and zone are red's after half a turn.
+18. Check the starting spot (`RED_START`) for red and for blue. The robot must touch the wall and stay on its own side
+    (G304).
+19. Hive: how many pollen tip an empty cell, and the starting cell? Weigh a pollen and a nectar. Set
+    `TIP_THRESHOLD_G`, `POLLEN_G`, `NECTAR_G`. `TIP_CHECK_SEC`: film from the pollen leaving the robot until the hive moves,
+    and use the slowest.
+
+**F. Draw the spots** (red only, in the Pedro Visualizer). Set `confirmed` to true one at a time.
+
+20. `SHOOT_1` and `SHOOT_2`: 4 shots from each must go in. If not, move the spot or change the flywheel target.
+21. `FLOWER_1` and `FLOWER_2`, with waypoints if the way there goes past the hive.
+22. Waypoints for `PARK_A` and `PARK_B`. INIT must say "ready" for every spot, for red AND blue.
+
+**G. On a real field: drive**
+
+23. Drive each path alone, slowly first, with someone ready to press stop.
+24. **Park A must end clearly over the loading zone tape:** look straight down at the front edge. It should be about 2 in
+    past the tape, and never less than 1 in. Do it 5 times, then the same for park B, then both for blue.
+25. Time everything 5 times and use the slowest: each spot's `pickupSec` and `cycleSec`, `PARK_SEC`, `MOVE_SIDES_SEC`,
+    `CYCLE_AIM_LIMIT_SEC`, `CYCLE_SHOOT_LIMIT_SEC`, `DRIVE_TIME_LIMIT_SEC`, `PRELOAD_TIME_LIMIT_SEC`.
+26. Put a box in front of the park spot: the robot must back off and use the other one. Set `BLOCKED_SPEED`,
+    `BLOCKED_SEC`, `BLOCKED_FAR_IN`, `BACK_OFF_IN`, `BACK_OFF_LIMIT_SEC` and `DETOUR_SEC`.
+27. Push the robot toward the hive while it drives slowly: it must stop before touching (`BUMP_STOP_IN`,
+    `PATH_MARGIN_IN`).
+28. Tip the hive with preloads: shooting pauses, and the robot changes sides. Try partner YES and NO. Ask your partner how
+    long they shoot, and set `PARTNER_SHOOTING_SEC`.
+29. Run the whole Auto 5 times as red and 5 as blue. It must finish before 30 seconds, and nothing may move after Auto
+    ends (G403).
+30. Start TeleOp right after Auto: the position, alliance and turret zero carry over. Measure `RED_FORWARD_DEG` and
+    `BLUE_FORWARD_DEG`.
+
+**H. Merge**
+
+31. Remove the "placeholder" comments for everything you measured, and write the date. Build, commit, then merge.
 
 ## Field coordinates
 
