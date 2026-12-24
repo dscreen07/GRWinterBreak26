@@ -58,10 +58,13 @@ if the code and this file disagree, the code is right. Point out the difference.
 | File / folder | What it is |
 | --- | --- |
 | `GeneralRelativityTeleOp` | Competition TeleOp: Pedro driving, turret aiming, shooter, intake, transfer, flower arm |
-| `AutoPath` | Auto (Ivy commands): stow flower, home + aim turret, shoot preloads, drive path1 with intake on (with a time limit) |
+| `AutoPath` | Auto (Ivy commands): shoot preloads, pickup cycles, park, all inside a time budget. The order is at the top of the file |
 | `Alliance` | RED/BLUE, picked with X during INIT. Static: carries from Auto to TeleOp. |
 | `PoseStorage` | Auto saves the pose every loop; TeleOp continues from it once, then clears it |
-| `auto/AutoScoring` | Non-blocking shooter/intake/transfer for Auto (shot counting, time limits) |
+| `auto/AutoScoring` | Non-blocking shooter/intake/transfer for Auto (shot counting, time limits, never more than 4 pollen) |
+| `auto/AutoField` | Every place Auto drives to: spots, waypoints, times |
+| `auto/PathSafety` | Checks paths before driving: hive zone, midline, walls, loading zone |
+| `auto/PollenSensors`, `auto/TipGuard` | The two pollen beam breaks; when it's safe to feed near a tip |
 | `biobuzz/` | Turret (`Turret`, `TurretActuator` = the interface both turret types use, `MotorTurretActuator`), Limelight (`VisionRelocalizer`), HIVE state (`HiveTracker`), field geometry (`FieldConstants`), tuning OpModes (`AimTestTeleOp`, `TurretMotorCalibration`) |
 | `biobuzz/ServoTurretActuator`, `TurretServoCalibration` | Old servo test turret. `AimTestTeleOp` still refers to it. |
 | `drive/TeleOpDrive` | Driving through Pedro (`follower.manual`), field/robot centric, slow mode |
@@ -164,6 +167,41 @@ Tested with a simulated turret only. **Not tested on the robot yet.**
 6. With the hive behind the robot, drive slowly side to side: the turret doesn't jerk back and forth.
 7. Pass the switch both ways many times: "last correction" stays under 1 degree.
 
+## Auto: tipping and parking
+
+Rule numbers are from the competition manual (TU14). **Not tested on the robot yet.**
+
+- **A tip is worth 20 points** (Table 10-2). The only allowed way to tip the hive is launching into the UP cell
+  (10.5.1, G417). Launching at the cell going DOWN while the hive tips can stop the tip (10.5.1), so the code never
+  feeds when a tip may be happening.
+- **Weights: COACH'S ESTIMATE, NOT IN THE MANUAL: CHECK ON A REAL HIVE.** The manual only says the hive tips when
+  enough is launched. The settings are in `auto/TipGuard`: tips at 195 g, pollen 25 g, nectar 40 g. By this estimate an
+  empty cell tips with 8 pollen or 5 nectar, and the starting cell with 3 more pollen (3 nectar + 3 pollen).
+- **The starting UP cell has 3 nectar in it** (this one IS in the manual, 10.3.1).
+- **Near a tip, or while the partner may be shooting:** one pollen at a time. The next one waits for a new camera
+  reading that shows the same cell still up. No reading for 3 s: stop shooting and keep the pollen.
+- **After a tip:** stop, set the estimate to 0, and drive to the shooting spot on the other side if there's time.
+- **Partner:** press Y during INIT for "partner shoots preloads first: yes / no". It starts on YES, the careful choice.
+- **At most 4 pollen or nectar in the robot (G407).** `AutoScoring` counts pollen at sensor B. At the 4th it stops the
+  intake right away. If B clears within `FULL_CONFIRM_SEC`, that pollen was only passing, and the intake restarts. If B
+  stays blocked, the intake runs backward for a moment, because no sensor can see a 5th behind the 4th. The first three
+  don't stop the intake: they would sit at B with nothing to push them in. Without working sensors there's no count.
+- **Other limits:** stay off the other alliance's side in Auto (G402).
+  Don't catch what falls out of a tipped hive (G409): the robot never drives under the hive.
+- **PARK** needs only part of the robot in the loading zone, tape included (10.5.4, 9.3). `Parked: YES` on the screen
+  means the code thinks any part is inside.
+- **Where red's loading zone is:** x 0 to 11, y 94.2 to 117.2. The size is in the manual (9.3); the y values are worked
+  out from the tile seams in Figures 9-3 and 9-4. Check them with a tape measure.
+- **Park spots are calculated** from `PARK_INSIDE_IN` (2 in past the tape) and the odometry-point settings in
+  `PathSafety`, so they stay right when those are measured again. From the start, a straight drive there crosses the
+  hive zone, so the park spots need waypoints.
+
+Measure on v2: `POLLEN_PASS_SEC` (one pollen rolling past B; if unsure, go shorter) and `PUSH_OUT_SEC` (pushes out a 5th,
+keeps the 4th).
+
+Measure on a real hive: the weights, and `TIP_CHECK_SEC` (a pollen leaving the robot until the hive visibly moves;
+use the slowest). Until the camera is measured on v2, it may not see the cell, and then Auto holds shots back.
+
 ## Pre-match checklist
 
 - [ ] Place the turret **just before the switch, in the homing direction**. The INIT screen says which
@@ -219,7 +257,6 @@ the center, and Visualizer drawings match the real robot. After that:
 - Pulley tooth counts for the Infinite Turret (`GEAR_RATIO` is a placeholder until then).
 - Homing switch signal channel and polarity (test on the robot).
 - `RED_FORWARD_DEG` / `BLUE_FORWARD_DEG` in the TeleOp aren't measured yet.
-- The HIVE's starting UP cells (`HiveTracker` TODO in Auto and TeleOp).
 - Why `Tuning.tests()` passes `null` for Foresight.
 - Shooting on the move: `SotmAim` from the guide isn't in the repo yet.
 
