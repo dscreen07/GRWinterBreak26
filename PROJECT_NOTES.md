@@ -263,6 +263,14 @@ the center, and Visualizer drawings match the real robot. After that:
 - Why `Tuning.tests()` passes `null` for Foresight.
 - Shooting on the move: `SotmAim` from the guide isn't in the repo yet.
 
+## Later
+
+- In TeleOp, stop the intake at 4 pollen and rumble the gamepad (same counting as Auto), so the driver doesn't have
+  to count.
+- goBILDA LEDs in TeleOp to show (1) which of your cells is up (far / audience / unknown), (2) 4 pollen held, (3) the
+  flywheel spinning up and at speed. Colors and patterns to be decided with the drivers. The pollen count and hive
+  state already exist in the Auto code.
+
 ## Reference documents
 
 - General Relativity: Turret Tuning & Shooting on the Move Guide
