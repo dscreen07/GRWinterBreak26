@@ -60,23 +60,25 @@ if the code and this file disagree, the code is right. Point out the difference.
 | `GeneralRelativityTeleOp` | Competition TeleOp: Pedro driving, turret aiming, shooter, intake, transfer, flower arm |
 | `AutoPath` | Auto (Ivy commands): shoot preloads, pickup cycles, park, all inside a time budget. The order is at the top of the file |
 | `Alliance` | RED/BLUE, picked with X during INIT. Static: carries from Auto to TeleOp. |
-| `PoseStorage` | Auto saves the pose every loop; TeleOp continues from it once, then clears it |
+| `PoseStorage` | Auto saves the pose, which cells are up and the estimated weight every loop; TeleOp continues from them once |
 | `auto/AutoScoring` | Non-blocking shooter/intake/transfer for Auto (shot counting, time limits, never more than 4 pollen) |
 | `auto/AutoField` | Every place Auto drives to: spots, waypoints, times |
 | `auto/PathSafety` | Checks paths before driving: hive zone, midline, walls, loading zone |
-| `auto/PollenSensors`, `auto/TipGuard` | The two pollen beam breaks; when it's safe to feed near a tip |
+| `auto/PollenSensors`, `auto/PollenCounter` | The two pollen beam breaks; counting to 4 and stopping the intake (Auto and TeleOp) |
+| `auto/TipGuard` | Estimated weight in your cell: when it's safe to feed near a tip (Auto), "Pollen to tip" (TeleOp) |
+| `lights/IndicatorLights` | The two indicator lights: colors, blinking, names. Auto could use it later |
 | `biobuzz/` | Turret (`Turret`, `TurretActuator` = the interface both turret types use, `MotorTurretActuator`), Limelight (`VisionRelocalizer`), HIVE state (`HiveTracker`), field geometry (`FieldConstants`), tuning OpModes (`AimTestTeleOp`, `TurretMotorCalibration`) |
 | `biobuzz/ServoTurretActuator`, `TurretServoCalibration` | Old servo test turret. `AimTestTeleOp` still refers to it. |
 | `drive/TeleOpDrive` | Driving through Pedro (`follower.manual`), field/robot centric, slow mode |
 | `drive/DriveDebug`, `MotorPortTest` | Drive troubleshooting |
 | `flower/FlowerArm` | Two flower servos |
-| `shooter/` | Flywheel (`Shooter`, `FlywheelController`, `BatteryMonitor`, `ShooterConstants`), `Intake`, `Transfer`, tuning OpModes |
+| `shooter/` | Flywheel (`Shooter`, `FlywheelController`, `BatteryMonitor`, `ShooterConstants`), `ShotCounter` (notices each shot), `Intake`, `Transfer`, tuning OpModes |
 | `pedro/` | Pedro `Constants` (tuned on v1) and tuning procedures. `OLD_Constants_Nov24.txt` is an unused backup. `Tuning.tests()` passes `null` for Foresight: a recent change, reason unknown. Ask before touching. |
 
 ## Hardware config names
 
 `fL fR bL bR` (drive), `pinpoint`, `shooter`, `intake`, `transfer`, `turret`, `turretHome`,
-`limelight`, `flowerLeft`, `flowerRight`.
+`limelight`, `flowerLeft`, `flowerRight`, `pollenA`, `pollenB` (digital), `ledHive`, `ledShoot` (servo).
 
 ## Controls (gamepad1, `GeneralRelativityTeleOp`)
 
@@ -88,15 +90,71 @@ if the code and this file disagree, the code is right. Point out the difference.
 | Back | Reset field-centric forward |
 | R3 | Slow mode on / off |
 | L3 | Flower arm down / up |
-| Left trigger (hold) | Intake in |
-| Right trigger (hold) | SHOOT: feeds only when the flywheel is READY **and** the turret is on target |
+| Left trigger (hold) | Intake in. Stops by itself at 4 pollen (G407), with one long rumble |
+| Right trigger (hold) | SHOOT: feeds only when the flywheel is READY **and** the turret is on target. Shoots whatever is loaded, 1 to 4: it never waits for 4 |
 | Right bumper (hold) | Transfer forward. Shooter on: waits for READY, but not the turret (backup). Shooter off: runs right away (for clearing jams) |
-| Left bumper (hold) | Transfer reverse |
+| Left bumper (hold) | Transfer **and** intake reverse. Always works, even at 4 pollen |
 | A | Shooter on / off |
 | D-pad up / down | FAR / NEAR target (both 1680 right now) |
+| D-pad right | 4-pollen limit off / on, if a pollen sensor fails. Both lights blink white twice |
 | X / B during the match | Tell the code which of your HIVE cells is UP (audience / far) |
 
-Free: D-pad left, D-pad right, start. Keep the TeleOp's header comment up to date.
+Free: D-pad left, start. Keep the TeleOp's header comment up to date.
+
+## TeleOp: pollen limit, lights and "Pollen to tip"
+
+Tested with a pretend robot only. **Not tested on the robot yet.** Rule numbers are from the competition manual (TU14).
+
+- **The limit.** Same counting as Auto (`PollenCounter`). At the 4th pollen the intake stops, then runs backward for a
+  moment in case a 5th got in.
+- **Careful: the limit isn't perfect if you shoot while collecting.** In the pretend tests with pollen coming in nonstop,
+  up to 7 were inside, for up to 1.2 s, again and again. G407 forgives a 5th that's quickly reversed out, but repeated
+  moments with 5 or more are likely to be called STRATEGIC (major foul and yellow card), even if the robot pushes the
+  extra ones out. So don't drive through a pile of pollen with both triggers held.
+- **After a shot from 4,** holding left trigger moves the line up until sensor A sees the next pollen, for
+  `MOVE_UP_LIMIT_SEC` at most.
+- **No sensors, or limit off:** nothing stops the intake. The driver counts.
+- **"CHECK THE POLLEN SENSORS"** on the screen: sensor B sees pollen but A doesn't, for longer than `SENSOR_ODD_SEC`
+  while left trigger is held. Pollen in a line can't do that, so a sensor is probably dirty, bumped or unplugged.
+
+| Light | What it shows |
+| --- | --- |
+| `ledHive` | Violet = your far cell is up. Orange = your audience cell is up. Blinking white = not sure: the camera hasn't seen the hive for `HIVE_LED_STALE_SEC` (2 s). Look, then press X or B |
+| `ledShoot` | Off = flywheel off. Yellow = not ready. Green = ready, right trigger will shoot. Blinking = 4 pollen held, stop collecting (white if the flywheel is off) |
+
+- **The lights** are goBILDA RGB Indicator Lights (3118-0808-0002). All colors are settings in `IndicatorLights`. The
+  numbers come from goBILDA's product page: https://www.gobilda.com/rgb-indicator-light-pwm-controlled/. No red or blue,
+  because they look like alliance colors.
+- **Wiring:** plug them into the Control or Expansion Hub's own servo ports. 6V from a servo power module may only
+  power servos (R613.C). They may be a little dimmer at the hub's 5V.
+- **Rules:** nothing in the manual bans lights in INIT, but the code sends them nothing until START, and turns them off
+  at STOP. They blink twice a second: more than 5 can be a problem (R202). A referee or inspector may ask you to change
+  a light that's too bright.
+- **"Pollen to tip"** on the screen is an estimate, from the same weights Auto uses. It counts only your robot's shots:
+  not misses, and not your partner's. It starts again at 8 when the camera (or X / B) says the other cell is up. It stays
+  at 1 until then, because many hives need 4 pollen, not 3. It never stops you from shooting.
+- **Only pollen gets launched:** GR's intake doesn't take nectar and its launcher can't shoot nectar. So every scoring
+  element the robot launches is a pollen, and the estimate adds 25 g for each one.
+- **Auto to TeleOp:** which cells are up and the estimated weight carry over. The camera, X and B correct them. Without
+  Auto (practice), TeleOp starts from the manual's setup: red's audience cell up, blue's far cell up.
+
+### To test on the robot
+
+Do steps 11, 12, 28 and 29 of "Before auto-cycles can merge into main" first: the shooter, the camera and the sensors.
+
+1. Lights: nothing lights up in INIT (check what they do with no signal, too). Check every color under gym lighting, from
+   where the driver stands. Violet turning white? Lower `FAR_COLOR` a little.
+2. Tip the hive by hand: `ledHive` changes. Cover the camera: it blinks white after 2 s. Press X, then B: it follows.
+3. `ledShoot` is green exactly when right trigger shoots.
+4. Load 4 pollen by hand, then hold **only right trigger**: do pollen 2 to 4 reach the transfer with the intake off?
+   The code assumes they don't, so the driver holds left trigger too.
+5. Feed 6 pollen as fast as you can: it ends with 4 or fewer, with one long rumble. Then collect and shoot at the same
+   time, and film it: how many are inside, how long, and how often?
+6. Set `ROLL_UP_SEC` (a pollen stopped at B rolls clear of it), `MOVE_UP_LIMIT_SEC` (the next pollen reaches A after a shot)
+   and `MISSED_SHOT_SEC` (longer than a pollen takes from A to the flywheel). All three are in `PollenCounter`.
+7. Unplug sensor A, then B: the warning shows when it should, and D-pad right gets the intake back.
+8. Left bumper at 4 pollen: the intake and the transfer both run backward.
+9. Tip the hive in Auto, then start TeleOp: the turret aims at the new cell, and "Pollen to tip" says about 8.
 
 ## Shooter (tuned, don't redesign)
 
@@ -207,7 +265,7 @@ Rule numbers are from the competition manual (TU14). **Not tested on the robot y
   nothing is fired blind.
 - **After a tip:** stop, set the estimate to 0, and drive to the shooting spot on the other side if there's time.
 - **Partner:** press Y during INIT for "partner shoots preloads first: yes / no". It starts on YES, the careful choice.
-- **At most 4 pollen or nectar in the robot (G407).** `AutoScoring` counts pollen at sensor B. At the 4th it stops the
+- **At most 4 pollen or nectar in the robot (G407).** `PollenCounter` counts pollen at sensor B. At the 4th it stops the
   intake right away. If B clears within `FULL_CONFIRM_SEC`, that pollen was only passing, and the intake restarts. If B
   stays blocked, the intake runs backward for a moment, because no sensor can see a 5th behind the 4th. The first three
   don't stop the intake: they would sit at B with nothing to push them in. Without working sensors there's no count.
@@ -406,14 +464,8 @@ tips at 3, the 4th stays in the robot. The pollen sensors aren't needed yet.
 - `RED_FORWARD_DEG` / `BLUE_FORWARD_DEG` in the TeleOp aren't measured yet.
 - Why `Tuning.tests()` passes `null` for Foresight.
 - Shooting on the move: `SotmAim` from the guide isn't in the repo yet.
-
-## Later
-
-- In TeleOp, stop the intake at 4 pollen and rumble the gamepad (same counting as Auto), so the driver doesn't have
-  to count.
-- goBILDA LEDs in TeleOp to show (1) which of your cells is up (far / audience / unknown), (2) 4 pollen held, (3) the
-  flywheel spinning up and at speed. Colors and patterns to be decided with the drivers. The pollen count and hive
-  state already exist in the Auto code.
+- Do pollen 2 to 4 reach the transfer with the intake off? The code assumes they don't.
+- Do the indicator lights count toward the 8-servo limit (R503)? Ask an inspector.
 
 ## Reference documents
 
