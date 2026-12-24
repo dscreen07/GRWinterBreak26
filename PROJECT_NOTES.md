@@ -248,7 +248,10 @@ the center, and Visualizer drawings match the real robot. After that:
   far (scoring) side, inches. The Visualizer field is about **141 in**, so its center is
   **(70.5, 70.5)** (`FieldConstants.OFFSET_X/Y`). Real fields vary: final offsets come from
   Limelight "off by" readings on a real field.
-- `AutoPath` is drawn for RED (confirmed). It isn't mirrored for BLUE.
+- `AutoField` holds RED numbers only. BLUE is worked out from red by turning every spot and waypoint 180° around
+  the center (70.5, 70.5), heading too. Not mirrored: the field looks the same after half a turn. The converted paths
+  get their own safety check on the INIT screen and again before each drive.
+- Blue starts on the FAR wall, facing the blue wall. The INIT screen says where to place the robot.
 - Auto starts at heading 180, facing the red side wall, so the robot faces the garden right after
   launching. The robot itself doesn't face the hive; the turret aims at it.
 

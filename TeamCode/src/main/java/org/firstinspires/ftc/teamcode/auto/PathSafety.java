@@ -148,12 +148,21 @@ public final class PathSafety {
     }
 
     /**
-     * Is any part of the robot inside the loading zone (tape included)? That's all PARK needs (manual 10.5.4).
+     * Is any part of the robot inside your alliance's loading zone (tape included)? That's all PARK needs (manual 10.5.4).
      * insideBy: how many inches past the edge it must reach.
      */
-    public static boolean isInLoadingZone(Pose p, double insideBy) {
+    public static boolean isInLoadingZone(Pose p, Alliance side, double insideBy) {
         double[] z = FieldConstants.RED_LOADING_ZONE;
-        return overlaps(corners(p, false), p.heading(), z[0], z[1] + insideBy, z[2] - insideBy, z[3] - insideBy);
+        double x1 = z[0], y1 = z[1], x2 = z[2], y2 = z[3];
+        if (side == Alliance.BLUE) {   // the opposite corner of the field, against the blue wall
+            x1 = 2 * FieldConstants.OFFSET_X - z[2];
+            x2 = 2 * FieldConstants.OFFSET_X - z[0];
+            y1 = 2 * FieldConstants.OFFSET_Y - z[3];
+            y2 = 2 * FieldConstants.OFFSET_Y - z[1];
+        }
+        if (side == Alliance.RED) x2 -= insideBy;   // the edge you drive in over
+        else x1 += insideBy;
+        return overlaps(corners(p, false), p.heading(), x1, y1 + insideBy, x2, y2 - insideBy);
     }
 
     /** The robot's four corners on the field: front left, front right, back right, back left. */

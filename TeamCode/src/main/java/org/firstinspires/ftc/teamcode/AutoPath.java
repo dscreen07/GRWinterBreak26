@@ -48,7 +48,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *   2. cycle: garden      (drive there, pick up pollen, drive back, shoot)
  *   3. cycle: flower 1    (same, with the flower arm down)
  *   4. cycle: flower 2
- *   5. park on side A or B. If the way is blocked, back off and try the other side.
+ *   5. park on spot A or B. If the way is blocked, back off and try the other one.
  * A cycle is skipped if its spot isn't confirmed, its path is unsafe, the turret isn't homed, or there
  * isn't enough time left. Then the next one is tried.
  * Until a SHOOTING SPOT is confirmed there are no cycles: after the preloads, the robot drives to the garden
@@ -60,7 +60,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *
  * WHERE TO CHANGE THINGS:
  *   the order               autoRoutine(), just below the settings
- *   spots, waypoints, times auto/AutoField.java
+ *   spots, waypoints, times auto/AutoField.java (RED only: blue is worked out from red)
  *   parking and bumps       "PARKING" below
  *   the time budget         "TIME BUDGET" below
  *   robot size, safe zones  auto/PathSafety.java
@@ -129,10 +129,10 @@ public class AutoPath extends LinearOpMode {
     public static double TURRET_WAIT_LIMIT_SEC = MotorTurretActuator.HOMING_TIME_LIMIT_SEC + 1.5;
 
     /**
-     * The spots in AutoField are for ONE alliance. They are NOT converted for the other yet.
-     * INIT shows a warning if you pick the other alliance.
+     * The cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side, blue's on
+     * the far side. (Red was RED_FAR until 2026-12-23.)
      */
-    public static Alliance PATH_ALLIANCE = Alliance.RED;
+    private static final Cell START_UP_RED = Cell.RED_AUD, START_UP_BLUE = Cell.BLUE_FAR;
 
     private Follower follower;
     private AutoScoring scoring;
@@ -163,7 +163,7 @@ public class AutoPath extends LinearOpMode {
     public Command autoRoutine() {
         return sequential(
                 shootPreloads(),
-                conditional(() -> AutoField.SHOOT_AUDIENCE.confirmed || AutoField.SHOOT_FAR.confirmed,
+                conditional(() -> AutoField.SHOOT_1.confirmed || AutoField.SHOOT_2.confirmed,
                         sequential(
                                 // >>> Change the order, or add a cycle, here.
                                 // Each cycle checks the time itself. If one doesn't fit, it's skipped and the
@@ -308,8 +308,8 @@ public class AutoPath extends LinearOpMode {
     /** Where to shoot from right now: it depends on which cell is up. */
     private Spot shootingSpot() {
         Cell up = hives.upCell(Alliance.current.hive());
-        boolean audienceCell = up == Cell.RED_AUD || up == Cell.BLUE_AUD;
-        return audienceCell ? AutoField.SHOOT_AUDIENCE : AutoField.SHOOT_FAR;
+        boolean startingCell = up == START_UP_RED || up == START_UP_BLUE;
+        return startingCell ? AutoField.SHOOT_1 : AutoField.SHOOT_2;
     }
 
     /** Runs every loop: counts the pollen fired, looks for a tip, and decides if the transfer may feed. */
@@ -382,7 +382,7 @@ public class AutoPath extends LinearOpMode {
 
     /** Check a path, then drive it. Stops early if stopEarly becomes true, or after DRIVE_TIME_LIMIT_SEC. */
     private Command drive(String name, Path path, BooleanSupplier stopEarly) {
-        String problem = PathSafety.checkFromHere(name, path, PATH_ALLIANCE, false);
+        String problem = PathSafety.checkFromHere(name, path, Alliance.current, false);
         if (problem != null) return note("NOT DRIVING, UNSAFE: " + problem);
 
         step = "Driving " + name;
@@ -453,10 +453,10 @@ public class AutoPath extends LinearOpMode {
         Pose here = follower.pose(), back = backOffPose();
         boolean needsBackOff = here.distance(back) > 1;
         Path backOff = Paths.line(here, back).linear(here, back);
-        String problem = needsBackOff ? PathSafety.checkFromHere("backing off", backOff, PATH_ALLIANCE, false) : null;
+        String problem = needsBackOff ? PathSafety.checkFromHere("backing off", backOff, Alliance.current, false) : null;
         if (problem == null) {
             problem = PathSafety.checkFromHere("detour to " + other.name,
-                    pathTo(back, waypointsFor(back, lastSpot, other), other), PATH_ALLIANCE, false);
+                    pathTo(back, waypointsFor(back, lastSpot, other), other), Alliance.current, false);
         }
         if (problem != null) return note("blocked: staying put, UNSAFE: " + problem);
 
@@ -467,10 +467,10 @@ public class AutoPath extends LinearOpMode {
     }
 
     /** Any part of the robot in the loading zone counts as parked. */
-    private boolean isParked() { return PathSafety.isInLoadingZone(follower.pose(), 0); }
+    private boolean isParked() { return PathSafety.isInLoadingZone(follower.pose(), Alliance.current, 0); }
 
     private boolean isBlocked(Spot spot) {
-        boolean near = follower.pose().distance(spot.pose) < BLOCKED_FAR_IN;
+        boolean near = follower.pose().distance(spot.pose()) < BLOCKED_FAR_IN;
         if (near || speed() > BLOCKED_SPEED) sinceMoving.reset();
         boolean stuck = sinceMoving.seconds() > BLOCKED_SEC;
         blocked = stuck && !isParked();   // already in the zone? Then stop here: that counts, no detour needed
@@ -497,9 +497,9 @@ public class AutoPath extends LinearOpMode {
         Pose here = follower.pose();
         if (trail.isEmpty() || here.distance(trail.get(trail.size() - 1)) > 1) trail.add(here);
 
-        boolean tooClose = PathSafety.clearance(here, PATH_ALLIANCE, false) < bumpStopIn;
+        boolean tooClose = PathSafety.clearance(here, Alliance.current, false) < bumpStopIn;
         if (tooClose) stopAfterBump();
-        else if (PathSafety.clearance(here, PATH_ALLIANCE, false) >= BUMP_STOP_IN) bumpStopIn = BUMP_STOP_IN;
+        else if (PathSafety.clearance(here, Alliance.current, false) >= BUMP_STOP_IN) bumpStopIn = BUMP_STOP_IN;
     }
 
     private void stopAfterBump() {
@@ -519,7 +519,7 @@ public class AutoPath extends LinearOpMode {
                 // Let the robot stop first, so the path starts where it really is.
                 waitUntil(() -> speed() < BLOCKED_SPEED || stepTimer.seconds() > 0.5),
                 instant(() -> bumpStopIn = Math.max(0.1,
-                        Math.min(BUMP_STOP_IN, PathSafety.clearance(follower.pose(), PATH_ALLIANCE, false) - 0.5))),
+                        Math.min(BUMP_STOP_IN, PathSafety.clearance(follower.pose(), Alliance.current, false) - 0.5))),
                 park(),   // checks the path from here. If it's unsafe, the robot stays put.
                 instant(() -> step = "Done")));
     }
@@ -552,9 +552,9 @@ public class AutoPath extends LinearOpMode {
      */
     private String problemWith(Spot spot, Pose from, Spot fromSpot, Spot... shootingSpots) {
         String problem = PathSafety.check("to " + spot.name,
-                pathTo(from, waypointsFor(from, fromSpot, spot), spot), PATH_ALLIANCE, false);
+                pathTo(from, waypointsFor(from, fromSpot, spot), spot), Alliance.current, false);
         if (problem == null && spot.armDown) {
-            problem = PathSafety.problemAt(spot.pose, PATH_ALLIANCE, true, PathSafety.PATH_MARGIN_IN);
+            problem = PathSafety.problemAt(spot.pose(), Alliance.current, true, PathSafety.PATH_MARGIN_IN);
             if (problem != null) problem = spot.name + " with the arm down, " + problem;
         }
         for (Spot shooting : shootingSpots) {
@@ -566,7 +566,7 @@ public class AutoPath extends LinearOpMode {
 
     private static String checkBetween(Spot from, Spot to) {
         return PathSafety.check(from.name + " to " + to.name,
-                pathTo(from.pose, waypointsFor(from.pose, from, to), to), PATH_ALLIANCE, false);
+                pathTo(from.pose(), waypointsFor(from.pose(), from, to), to), Alliance.current, false);
     }
 
     /**
@@ -574,9 +574,9 @@ public class AutoPath extends LinearOpMode {
      * If it has none, use the ones for the spot you're leaving, in reverse. fromSpot can be null.
      */
     private static List<Pose> waypointsFor(Pose from, Spot fromSpot, Spot to) {
-        boolean otherSide = (from.y() < FieldConstants.OFFSET_Y) != (to.pose.y() < FieldConstants.OFFSET_Y);
+        boolean otherSide = (from.y() < FieldConstants.OFFSET_Y) != (to.pose().y() < FieldConstants.OFFSET_Y);
         if (!otherSide) return Collections.emptyList();
-        if (!to.waypoints.isEmpty() || fromSpot == null) return to.waypoints;
+        if (!to.waypoints().isEmpty() || fromSpot == null) return to.waypoints();
         return fromSpot.waypointsBack();
     }
 
@@ -584,14 +584,14 @@ public class AutoPath extends LinearOpMode {
     private static Path pathTo(Pose from, List<Pose> waypoints, Spot spot) {
         List<Pose> points = new ArrayList<>(waypoints);
         points.add(0, from);
-        points.add(spot.pose);
-        return Paths.through(points.toArray(new Pose[0])).linear(from, spot.pose);
+        points.add(spot.pose());
+        return Paths.through(points.toArray(new Pose[0])).linear(from, spot.pose());
     }
 
     private boolean isAt(Spot spot) {
         Pose p = follower.pose();
-        double turn = Math.toDegrees(Math.IEEEremainder(p.heading() - spot.pose.heading(), 2 * Math.PI));
-        return p.distance(spot.pose) < ARRIVED_IN && Math.abs(turn) < ARRIVED_DEG;
+        double turn = Math.toDegrees(Math.IEEEremainder(p.heading() - spot.pose().heading(), 2 * Math.PI));
+        return p.distance(spot.pose()) < ARRIVED_IN && Math.abs(turn) < ARRIVED_DEG;
     }
 
     /** True when the turret knows its angle and points at the hive. */
@@ -608,7 +608,7 @@ public class AutoPath extends LinearOpMode {
     public void runOpMode() {
         Scheduler.reset();
         follower = Constants.create(hardwareMap);
-        follower.setPose(AutoField.START);   // no follower.update() here: nothing may move during INIT
+        follower.setPose(AutoField.start());   // no follower.update() here: nothing may move during INIT
 
         // Shooter, intake and transfer. Created here, but nothing moves until Start.
         scoring = new AutoScoring(hardwareMap);
@@ -621,9 +621,7 @@ public class AutoPath extends LinearOpMode {
         turret = new Turret(turretMotor);
 
         // HIVE state + Limelight. Starting the camera doesn't move anything.
-        // The cells that start UP, from the competition manual (Figure 10-2): red's is on the audience side,
-        // blue's on the far side. (Red was RED_FAR until 2026-12-23.)
-        hives = new HiveTracker(Cell.RED_AUD, Cell.BLUE_FAR);
+        hives = new HiveTracker(START_UP_RED, START_UP_BLUE);
         vision = new VisionRelocalizer(hardwareMap.get(Limelight3A.class, "limelight"), hives);
         vision.start(0);
         // The camera isn't measured on v2 yet, so don't let it move the robot's position.
@@ -636,7 +634,12 @@ public class AutoPath extends LinearOpMode {
         boolean lastXInit = false, lastYInit = false;
         while (opModeInInit()) {
             scoring.readSensorsInInit();
-            if (gamepad1.x && !lastXInit) Alliance.current = Alliance.current.other();
+            if (gamepad1.x && !lastXInit) {
+                Alliance.current = Alliance.current.other();
+                // Every spot just changed sides: start from the new place, and check the new paths.
+                follower.setPose(AutoField.start());   // only sets numbers: nothing moves
+                spotReport = checkSpots();
+            }
             lastXInit = gamepad1.x;
             if (gamepad1.y && !lastYInit) partnerShootsFirst = !partnerShootsFirst;
             lastYInit = gamepad1.y;
@@ -644,11 +647,9 @@ public class AutoPath extends LinearOpMode {
             if (gamepad1.dpad_right) parkSpot = AutoField.PARK_B;
             telemetry.addData("Alliance", "%s   (press X to change)", Alliance.current);
             telemetry.addData("Partner shoots preloads first", "%s   (press Y to change)", partnerShootsFirst ? "YES" : "NO");
-            telemetry.addData("Parking", "%s   (D-pad left = A, right = B)", parkSpot.name);
-            if (Alliance.current != PATH_ALLIANCE) {
-                telemetry.addLine("WARNING: the paths are drawn for " + PATH_ALLIANCE
-                        + ". They will drive the " + PATH_ALLIANCE + " route.");
-            }
+            telemetry.addData("Parking", "%s   (D-pad left = A, nearer the middle; right = B, nearer the corner)", parkSpot.name);
+            telemetry.addData("Place the robot", Alliance.current == Alliance.RED
+                    ? "on the AUDIENCE wall, facing the RED wall" : "on the FAR wall, facing the BLUE wall");
             telemetry.addLine(MotorTurretActuator.placementTip());
             telemetry.addData("Pollen sensors", scoring.getSensorStatus());
             telemetry.addLine(spotReport);
@@ -713,22 +714,25 @@ public class AutoPath extends LinearOpMode {
     private String checkSpots() {
         StringBuilder report = new StringBuilder("SPOTS\n");
         for (Spot spot : new Spot[]{AutoField.GARDEN, AutoField.FLOWER_1, AutoField.FLOWER_2}) {
-            String problem = problemWith(spot, AutoField.START, null, AutoField.SHOOT_AUDIENCE, AutoField.SHOOT_FAR);
+            String problem = problemWith(spot, AutoField.start(), null, AutoField.SHOOT_1, AutoField.SHOOT_2);
             report.append("  ").append(spot.name).append(": ")
                     .append(!spot.confirmed ? "not confirmed" : problem == null ? "ready" : "UNSAFE: " + problem)
                     .append("\n");
             String wall = PathSafety.wallWarning("to " + spot.name,
-                    pathTo(AutoField.START, waypointsFor(AutoField.START, null, spot), spot), spot.armDown);
+                    pathTo(AutoField.start(), waypointsFor(AutoField.start(), null, spot), spot), spot.armDown);
             if (spot.confirmed && wall != null) report.append("  WALL WARNING: ").append(wall).append("\n");
         }
         // Parking usually starts from the shooting spot (or from the garden, until that's confirmed).
-        Spot last = AutoField.SHOOT_FAR.confirmed ? AutoField.SHOOT_FAR
-                : AutoField.SHOOT_AUDIENCE.confirmed ? AutoField.SHOOT_AUDIENCE : AutoField.GARDEN;
+        Spot last = AutoField.SHOOT_2.confirmed ? AutoField.SHOOT_2
+                : AutoField.SHOOT_1.confirmed ? AutoField.SHOOT_1 : AutoField.GARDEN;
         for (Spot spot : new Spot[]{AutoField.PARK_A, AutoField.PARK_B}) {
-            Path path = pathTo(last.pose, waypointsFor(last.pose, last, spot), spot);
-            String problem = PathSafety.check(last.name + " to " + spot.name, path, PATH_ALLIANCE, false);
+            Path path = pathTo(last.pose(), waypointsFor(last.pose(), last, spot), spot);
+            String problem = PathSafety.check(last.name + " to " + spot.name, path, Alliance.current, false);
             // (0.1 in less, so rounding can't fail it)
-            if (problem == null && !PathSafety.isInLoadingZone(spot.pose, AutoField.PARK_INSIDE_IN - 0.1)) problem = "doesn't reach the loading zone";
+            if (problem == null
+                    && !PathSafety.isInLoadingZone(spot.pose(), Alliance.current, AutoField.PARK_INSIDE_IN - 0.1)) {
+                problem = "doesn't reach the loading zone";
+            }
             String wall = PathSafety.wallWarning("to " + spot.name, path, false);
             report.append("  ").append(spot.name).append(": ")
                     .append(!spot.confirmed ? "not confirmed" : problem == null ? "ready" : "UNSAFE: " + problem)
@@ -736,17 +740,17 @@ public class AutoPath extends LinearOpMode {
             if (spot.confirmed && wall != null) report.append("  WALL WARNING: ").append(wall).append("\n");
         }
         // After a tip, the robot drives from one shooting spot to the other.
-        Spot audience = AutoField.SHOOT_AUDIENCE, far = AutoField.SHOOT_FAR;
-        report.append("  shooting spots: audience ").append(audience.confirmed ? "ready" : "not confirmed")
-                .append(", far ").append(far.confirmed ? "ready" : "not confirmed").append("\n");
-        if (far.confirmed) {
-            String problem = PathSafety.check("start to " + far.name,
-                    pathTo(AutoField.START, waypointsFor(AutoField.START, null, far), far), PATH_ALLIANCE, false);
-            if (problem == null && audience.confirmed) problem = checkBetween(audience, far);
-            if (problem == null && audience.confirmed) problem = checkBetween(far, audience);
+        Spot first = AutoField.SHOOT_1, second = AutoField.SHOOT_2;
+        report.append("  shooting spots: 1 ").append(first.confirmed ? "ready" : "not confirmed")
+                .append(", 2 ").append(second.confirmed ? "ready" : "not confirmed").append("\n");
+        if (second.confirmed) {
+            String problem = PathSafety.check("start to " + second.name,
+                    pathTo(AutoField.start(), waypointsFor(AutoField.start(), null, second), second), Alliance.current, false);
+            if (problem == null && first.confirmed) problem = checkBetween(first, second);
+            if (problem == null && first.confirmed) problem = checkBetween(second, first);
             if (problem != null) report.append("  CHANGING SIDES IS UNSAFE: ").append(problem).append("\n");
         }
-        if (!audience.confirmed && !far.confirmed) {
+        if (!first.confirmed && !second.confirmed) {
             report.append("  so NO CYCLES (preloads, then drive to the garden)\n");
         }
         return report.toString();
